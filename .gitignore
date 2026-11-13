@@ -18,3 +18,10 @@ local.properties
 debug.keystore
 *-debug.log
 /node_modules
+/functions/node_modules
+/.build-outputs
+/.aistudio
+/.firebase
+/public
+*.apk
+*.aab
