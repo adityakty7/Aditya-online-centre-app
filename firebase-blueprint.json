@@ -320,16 +320,57 @@
         },
         "status": {
           "type": "string",
-          "enum": ["pending", "processing", "action_required", "completed", "cancelled"],
+          "enum": [
+            "pending",
+            "order_received",
+            "accepted",
+            "processing",
+            "in_progress",
+            "action_required",
+            "document_required",
+            "on_hold",
+            "completed",
+            "rejected",
+            "cancelled"
+          ],
           "description": "Order fulfillment status."
         },
         "adminNotes": {
           "type": "string",
-          "description": "Remarks or instructions added by the admin."
+          "description": "Remarks or custom update note added by the admin."
+        },
+        "rejectionOrCancelReason": {
+          "type": "string",
+          "description": "Optional reason provided by admin when an order is rejected, cancelled, or placed on hold."
         },
         "deliveryFileUrl": {
           "type": "string",
           "description": "HTTPS download URL for the completed document provided by admin."
+        },
+        "statusHistorySpec": {
+          "type": "array",
+          "description": "Ordered list of serialized OrderStatusHistoryEntry audit records (up to 50 entries)."
+        },
+        "lastNotifiedStatus": {
+          "type": "string",
+          "description": "Last canonical order status for which a customer push notification was triggered."
+        },
+        "lastNotificationEventId": {
+          "type": "string",
+          "description": "Deterministic idempotency key for the latest automatic order status notification."
+        },
+        "lastNotificationSendStatus": {
+          "type": "string",
+          "description": "Delivery/processing status of the latest order status notification (QUEUED, SENT, PARTIAL, FAILED, IN_APP_DELIVERED)."
+        },
+        "lastNotificationSummary": {
+          "type": "string",
+          "description": "Detailed summary of the latest automatic order status notification dispatch."
+        },
+        "lastNotificationAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of the latest automatic order status notification."
         },
         "createdAt": {
           "type": "string",
@@ -432,6 +473,682 @@
         }
       },
       "required": ["adminId", "createdAt"]
+    },
+    "FcmDeviceRegistration": {
+      "title": "FcmDeviceRegistration",
+      "description": "Private FCM device token and notification preference record associated with an Android installation and user.",
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "description": "Unique composite installation/user device document key."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID owning this device registration."
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Email address of the signed-in user."
+        },
+        "userName": {
+          "type": "string",
+          "description": "Display name of the signed-in user."
+        },
+        "fcmToken": {
+          "type": "string",
+          "description": "Firebase Cloud Messaging registration token."
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["android", "web"],
+          "description": "Client platform identifier."
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "Installed application version."
+        },
+        "notificationsEnabled": {
+          "type": "boolean",
+          "description": "Master user preference toggle for push notifications."
+        },
+        "systemPermissionGranted": {
+          "type": "boolean",
+          "description": "Whether Android system notification permission is currently granted."
+        },
+        "promotionalOptIn": {
+          "type": "boolean",
+          "description": "Whether the customer opted in to promotional/offer notifications."
+        },
+        "subscribedTopics": {
+          "type": "array",
+          "description": "List of subscribed notification topic keys (up to 15 strings)."
+        },
+        "isTestDevice": {
+          "type": "boolean",
+          "description": "Whether this installation is marked as an authorized admin test device."
+        },
+        "lastTokenRefreshAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of the latest FCM token registration or refresh."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        }
+      },
+      "required": [
+        "deviceId",
+        "userId",
+        "userEmail",
+        "userName",
+        "fcmToken",
+        "platform",
+        "appVersion",
+        "notificationsEnabled",
+        "systemPermissionGranted",
+        "promotionalOptIn",
+        "subscribedTopics",
+        "isTestDevice",
+        "lastTokenRefreshAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PushNotificationCampaign": {
+      "title": "PushNotificationCampaign",
+      "description": "Admin-authored push notification announcement and delivery audit record stored under /notifications/{notificationId}.",
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "description": "Shared business identifier ('aditya_online_center')."
+        },
+        "title": {
+          "type": "string",
+          "description": "Notification title (2 to 140 characters)."
+        },
+        "message": {
+          "type": "string",
+          "description": "Notification body message (2 to 2000 characters)."
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Optional HTTPS image URL for rich notification display."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "general_announcements",
+            "gov_jobs",
+            "scholarships",
+            "education",
+            "new_services",
+            "offers_updates"
+          ],
+          "description": "Notification topic category."
+        },
+        "audienceType": {
+          "type": "string",
+          "enum": ["all", "topic", "user", "test_device"],
+          "description": "Target audience mode."
+        },
+        "targetTopic": {
+          "type": "string",
+          "description": "Target FCM topic slug when audienceType is 'topic' or 'all'."
+        },
+        "targetUserId": {
+          "type": "string",
+          "description": "Target customer UID when audienceType is 'user'."
+        },
+        "targetUserEmail": {
+          "type": "string",
+          "description": "Target customer email label when audienceType is 'user'."
+        },
+        "targetDeviceId": {
+          "type": "string",
+          "description": "Target test device ID when audienceType is 'test_device'."
+        },
+        "deepLinkRoute": {
+          "type": "string",
+          "description": "Target screen route or service deep link (e.g., 'home', 'services', 'my_orders', 'profile', 'service:svc_pan_new')."
+        },
+        "targetServiceId": {
+          "type": "string",
+          "description": "Optional target service ID for service deep links."
+        },
+        "actionLabel": {
+          "type": "string",
+          "description": "Optional call-to-action button label."
+        },
+        "createdByUid": {
+          "type": "string",
+          "description": "UID of the admin who sent the notification."
+        },
+        "createdByEmail": {
+          "type": "string",
+          "description": "Email of the admin who sent the notification."
+        },
+        "sendStatus": {
+          "type": "string",
+          "enum": ["QUEUED", "SENT", "PARTIAL", "FAILED", "IN_APP_DELIVERED"],
+          "description": "Delivery status of the push notification."
+        },
+        "attemptedCount": {
+          "type": "integer",
+          "description": "Number of recipient device tokens or topic dispatches attempted."
+        },
+        "acceptedFcmCount": {
+          "type": "integer",
+          "description": "Number of FCM HTTP v1 messages accepted by Firebase Cloud Messaging."
+        },
+        "failedTokenCount": {
+          "type": "integer",
+          "description": "Number of failed or expired tokens encountered during dispatch."
+        },
+        "deliverySummary": {
+          "type": "string",
+          "description": "Human-readable audit summary distinguishing FCM acceptance and in-app feed delivery from confirmed device display."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "description": "Unique key preventing accidental duplicate dispatches."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        }
+      },
+      "required": [
+        "tenantId",
+        "title",
+        "message",
+        "imageUrl",
+        "category",
+        "audienceType",
+        "targetTopic",
+        "targetUserId",
+        "targetUserEmail",
+        "targetDeviceId",
+        "deepLinkRoute",
+        "targetServiceId",
+        "actionLabel",
+        "createdByUid",
+        "createdByEmail",
+        "sendStatus",
+        "attemptedCount",
+        "acceptedFcmCount",
+        "failedTokenCount",
+        "deliverySummary",
+        "idempotencyKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserNotificationReadReceipt": {
+      "title": "UserNotificationReadReceipt",
+      "description": "Per-user read state for notifications stored under /users/{userId}/notification_reads/{notificationId}.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated customer UID."
+        },
+        "notificationId": {
+          "type": "string",
+          "description": "ID of the notification marked as read."
+        },
+        "read": {
+          "type": "boolean",
+          "description": "Whether the notification has been read by this user."
+        },
+        "readAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when marked as read."
+        }
+      },
+      "required": ["userId", "notificationId", "read", "readAt"]
+    },
+    "CustomerDocument": {
+      "title": "CustomerDocument",
+      "description": "Customer uploaded document metadata, verification status, storage reference, and order associations stored under /documents/{documentId}.",
+      "type": "object",
+      "properties": {
+        "documentId": {
+          "type": "string",
+          "description": "Unique document identifier matching the Firestore document ID."
+        },
+        "tenantId": {
+          "type": "string",
+          "description": "Shared business identifier ('aditya_online_center')."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Authenticated customer UID owning this document."
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Customer display name."
+        },
+        "documentTypeKey": {
+          "type": "string",
+          "enum": [
+            "aadhaar_card",
+            "pan_card",
+            "voter_id",
+            "passport",
+            "marksheet",
+            "caste_certificate",
+            "income_certificate",
+            "residence_certificate",
+            "photo",
+            "other"
+          ],
+          "description": "Canonical document type key."
+        },
+        "documentName": {
+          "type": "string",
+          "description": "User-facing document title (e.g., Aadhaar Card, Class 10 Marksheet)."
+        },
+        "categoryKey": {
+          "type": "string",
+          "enum": ["identity", "education", "address", "government", "other"],
+          "description": "Filter category key."
+        },
+        "categoryLabel": {
+          "type": "string",
+          "description": "Human-readable category label (e.g., Identity Proof, Education Document)."
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Original or sanitized file name (e.g., aadhaar.jpg)."
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["application/pdf", "image/jpeg", "image/jpg", "image/png"],
+          "description": "Validated MIME type."
+        },
+        "fileSizeBytes": {
+          "type": "integer",
+          "description": "File size in bytes (1 to 5,242,880 bytes)."
+        },
+        "storagePath": {
+          "type": "string",
+          "description": "Private cloud/storage path under customer_documents/{userId}/{documentId}/{fileName}."
+        },
+        "localFilePath": {
+          "type": "string",
+          "description": "App-private local cache/vault path on the customer's Android device."
+        },
+        "expiryDate": {
+          "type": "string",
+          "description": "Optional document expiry date."
+        },
+        "saveForFutureOrders": {
+          "type": "boolean",
+          "description": "Whether the customer consented to reuse this document for future service orders."
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["pending", "verified", "rejected"],
+          "description": "Verification status managed by admin and reset to pending on file replacement."
+        },
+        "adminRemarks": {
+          "type": "string",
+          "description": "Optional admin verification or rejection remarks."
+        },
+        "attachedOrderIds": {
+          "type": "array",
+          "description": "Bounded list of order IDs to which this document has been attached (up to 25 strings)."
+        },
+        "attachedOrderNumbers": {
+          "type": "array",
+          "description": "Bounded list of human-readable order numbers to which this document is attached (up to 25 strings)."
+        },
+        "version": {
+          "type": "integer",
+          "description": "Revision counter incremented when a document is replaced."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        }
+      },
+      "required": [
+        "documentId",
+        "tenantId",
+        "userId",
+        "customerName",
+        "documentTypeKey",
+        "documentName",
+        "categoryKey",
+        "categoryLabel",
+        "fileName",
+        "mimeType",
+        "fileSizeBytes",
+        "storagePath",
+        "localFilePath",
+        "expiryDate",
+        "saveForFutureOrders",
+        "verificationStatus",
+        "adminRemarks",
+        "attachedOrderIds",
+        "attachedOrderNumbers",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentSettingsConfig": {
+      "title": "PaymentSettingsConfig",
+      "description": "Shared business UPI payment & digital receipt configuration stored under /settings/payment_config.",
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "description": "Shared business identifier ('aditya_online_center')."
+        },
+        "upiId": {
+          "type": "string",
+          "description": "Configured business UPI ID (e.g., adityaonlinecenter@okaxis)."
+        },
+        "payeeDisplayName": {
+          "type": "string",
+          "description": "Business payee display name shown on UPI QR and apps."
+        },
+        "merchantCode": {
+          "type": "string",
+          "description": "Optional merchant category code."
+        },
+        "qrEnabled": {
+          "type": "boolean",
+          "description": "Whether dynamic UPI QR code payment is enabled."
+        },
+        "upiIntentEnabled": {
+          "type": "boolean",
+          "description": "Whether direct UPI app intent launch is enabled."
+        },
+        "manualUpiEnabled": {
+          "type": "boolean",
+          "description": "Whether manual UPI UTR verification is enabled."
+        },
+        "defaultGovernmentFeeNoteEn": {
+          "type": "string",
+          "description": "Default English notice explaining government portal charges."
+        },
+        "defaultGovernmentFeeNoteHi": {
+          "type": "string",
+          "description": "Default Hindi notice explaining government portal charges."
+        },
+        "paymentInstructionsEn": {
+          "type": "string",
+          "description": "English payment instructions displayed on UPI payment screen."
+        },
+        "paymentInstructionsHi": {
+          "type": "string",
+          "description": "Hindi payment instructions displayed on UPI payment screen."
+        },
+        "receiptPrefix": {
+          "type": "string",
+          "description": "Receipt number prefix (e.g., AOC-R)."
+        },
+        "receiptFooterEn": {
+          "type": "string",
+          "description": "English digital receipt footer note."
+        },
+        "receiptFooterHi": {
+          "type": "string",
+          "description": "Hindi digital receipt footer note."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        }
+      },
+      "required": [
+        "tenantId",
+        "upiId",
+        "payeeDisplayName",
+        "merchantCode",
+        "qrEnabled",
+        "upiIntentEnabled",
+        "manualUpiEnabled",
+        "defaultGovernmentFeeNoteEn",
+        "defaultGovernmentFeeNoteHi",
+        "paymentInstructionsEn",
+        "paymentInstructionsHi",
+        "receiptPrefix",
+        "receiptFooterEn",
+        "receiptFooterHi",
+        "updatedAt"
+      ]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Customer order payment record, manual UPI claim, admin verification log, and digital receipt metadata stored under /payments/{paymentId}.",
+      "type": "object",
+      "properties": {
+        "paymentId": {
+          "type": "string",
+          "description": "Unique payment identifier matching the Firestore document ID."
+        },
+        "tenantId": {
+          "type": "string",
+          "description": "Shared business identifier ('aditya_online_center')."
+        },
+        "orderId": {
+          "type": "string",
+          "description": "Associated Firestore order document ID."
+        },
+        "orderNumber": {
+          "type": "string",
+          "description": "Human-readable order number (e.g., AOC202610311234)."
+        },
+        "receiptNumber": {
+          "type": "string",
+          "description": "Unique digital receipt number (e.g., AOC-R-20261031-001)."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Authenticated customer UID owning this payment."
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Customer display name."
+        },
+        "customerPhone": {
+          "type": "string",
+          "description": "Customer 10-digit mobile number."
+        },
+        "customerEmail": {
+          "type": "string",
+          "description": "Customer email address."
+        },
+        "serviceId": {
+          "type": "string",
+          "description": "Associated service ID."
+        },
+        "serviceTitle": {
+          "type": "string",
+          "description": "Service name snapshot."
+        },
+        "serviceCategory": {
+          "type": "string",
+          "description": "Service category key snapshot."
+        },
+        "serviceCharge": {
+          "type": "integer",
+          "description": "Service charge in INR."
+        },
+        "governmentFee": {
+          "type": "integer",
+          "description": "Government fee in INR (0 or positive integer)."
+        },
+        "governmentFeeNote": {
+          "type": "string",
+          "description": "Approximate government fee range label (e.g., ₹0 - ₹100)."
+        },
+        "additionalCharges": {
+          "type": "integer",
+          "description": "Additional processing charges in INR."
+        },
+        "taxAmount": {
+          "type": "integer",
+          "description": "Tax amount in INR."
+        },
+        "discountAmount": {
+          "type": "integer",
+          "description": "Discount or coupon amount in INR."
+        },
+        "couponCode": {
+          "type": "string",
+          "description": "Applied promotional coupon code, if any."
+        },
+        "finalPayableAmount": {
+          "type": "integer",
+          "description": "Total payable amount in INR."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["upi_qr", "upi_intent", "manual_upi"],
+          "description": "Selected payment method."
+        },
+        "upiIdUsed": {
+          "type": "string",
+          "description": "Business UPI ID used for payment."
+        },
+        "transactionReference": {
+          "type": "string",
+          "description": "UPI UTR / transaction reference ID."
+        },
+        "paymentTimestampText": {
+          "type": "string",
+          "description": "Formatted payment date & time text."
+        },
+        "screenshotPath": {
+          "type": "string",
+          "description": "Optional payment screenshot storage/local reference."
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": [
+            "initiated",
+            "pending_verification",
+            "paid",
+            "failed",
+            "expired",
+            "refunded",
+            "partially_refunded"
+          ],
+          "description": "Payment verification status."
+        },
+        "orderStatusSnapshot": {
+          "type": "string",
+          "description": "Snapshot of the linked order status."
+        },
+        "verificationNote": {
+          "type": "string",
+          "description": "Admin verification or rejection note."
+        },
+        "verifiedByUid": {
+          "type": "string",
+          "description": "UID of the admin who verified/updated the payment."
+        },
+        "verifiedByEmail": {
+          "type": "string",
+          "description": "Email of the admin who verified/updated the payment."
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional timestamp when verified by admin."
+        },
+        "refundAmount": {
+          "type": "integer",
+          "description": "Refunded amount in INR."
+        },
+        "refundReason": {
+          "type": "string",
+          "description": "Reason for refund, if applicable."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "description": "Unique idempotency key preventing duplicate payment records."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        }
+      },
+      "required": [
+        "paymentId",
+        "tenantId",
+        "orderId",
+        "orderNumber",
+        "receiptNumber",
+        "userId",
+        "customerName",
+        "customerPhone",
+        "customerEmail",
+        "serviceId",
+        "serviceTitle",
+        "serviceCategory",
+        "serviceCharge",
+        "governmentFee",
+        "governmentFeeNote",
+        "additionalCharges",
+        "taxAmount",
+        "discountAmount",
+        "couponCode",
+        "finalPayableAmount",
+        "paymentMethod",
+        "upiIdUsed",
+        "transactionReference",
+        "paymentTimestampText",
+        "screenshotPath",
+        "paymentStatus",
+        "orderStatusSnapshot",
+        "verificationNote",
+        "verifiedByUid",
+        "verifiedByEmail",
+        "refundAmount",
+        "refundReason",
+        "idempotencyKey",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -445,15 +1162,35 @@
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/BusinessSettings" },
-      "description": "Shared business contact details, working hours, and social media profiles."
+      "description": "Shared business contact details, working hours, social media profiles, and payment configuration."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/ServiceOrder" },
       "description": "Shared order collection storing website and Android customer orders."
     },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Shared payment and digital receipt collection restricted to the payment owner or authorized admin."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private customer profile documents restricted to owner or admin."
+    },
+    "/users/{userId}/notification_reads/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotificationReadReceipt" },
+      "description": "Private per-user read status for in-app and push notifications."
+    },
+    "/fcm_devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/FcmDeviceRegistration" },
+      "description": "Private FCM device tokens and topic preference records restricted to the device owner or admin."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/PushNotificationCampaign" },
+      "description": "Admin-managed push notification announcements and delivery logs."
+    },
+    "/documents/{documentId}": {
+      "schema": { "$ref": "#/entities/CustomerDocument" },
+      "description": "Private customer uploaded document metadata restricted to the document owner or authorized admin."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },

@@ -1,10 +1,16 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -21,6 +27,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,6 +43,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.animation.core.LinearEasing
@@ -50,14 +58,26 @@ import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,6 +86,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
@@ -74,11 +95,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,6 +109,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -94,6 +118,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -106,11 +131,17 @@ import com.example.auth.activateGoogleAdminSession
 import com.example.auth.authStateFlow
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOutUser
+import com.example.data.model.AppLanguage
 import com.example.data.model.BOOTSTRAPPED_ADMIN_EMAIL
+import com.example.data.model.CustomerNotificationPreferencesState
 import com.example.data.model.DefaultCatalogueSeed
+import com.example.data.model.PaymentRecord
 import com.example.data.model.ServiceItem
 import com.example.data.model.ServiceOrder
 import com.example.data.repository.AdityaRepository
+import com.example.data.repository.NotificationPreferencesRepository
+import com.example.push.AdityaFirebaseMessagingService
+import com.example.push.NotificationChannelHelper
 import com.example.ui.components.AdityaBrandEmblem
 import com.example.ui.components.AmbientCyberGlassBackground
 import com.example.ui.components.Glowing3DIconBadge
@@ -124,29 +155,49 @@ import com.example.ui.components.glassCardContainerColor
 import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.AdminDashboardTab
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.CustomerNotificationInboxDialog
+import com.example.ui.screens.DocumentUploadSystemRootScreen
+import com.example.ui.screens.FirstLaunchNotificationRationaleDialog
 import com.example.ui.screens.HomeCatalogueScreen
 import com.example.ui.screens.MyOrdersScreen
 import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.OnlinePaymentAndReceiptFlowScreen
 import com.example.ui.screens.OrderApplicationScreen
 import com.example.ui.screens.OrderConfirmationScreen
 import com.example.ui.screens.OrderDetailScreen
 import com.example.ui.screens.ProfileAndHelpScreen
 import com.example.ui.screens.ServiceDetailScreen
 import com.example.ui.theme.AdityaOnlineTheme
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.ElectricBlueBright
 import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.LuminousPurple
 import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.RoyalBlueAccent
 import com.example.ui.theme.StatusVerifiedGreen
+import com.example.ui.theme.VividViolet
 import com.example.viewmodel.AdityaViewModel
 import com.example.viewmodel.UiState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
+
+data class NotificationDeepLinkRequest(
+    val notificationId: String,
+    val deepLinkRoute: String,
+    val targetServiceId: String
+)
 
 class MainActivity : ComponentActivity() {
+    private val pendingDeepLinkState = mutableStateOf<NotificationDeepLinkRequest?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        runCatching { com.google.firebase.FirebaseApp.initializeApp(this) }
+        NotificationChannelHelper.ensureChannelsCreated(this)
+        extractDeepLinkFromIntent(intent)?.let { pendingDeepLinkState.value = it }
         enableEdgeToEdge()
         setContent {
             var isDarkTheme by rememberSaveable { mutableStateOf(true) }
@@ -157,10 +208,37 @@ class MainActivity : ComponentActivity() {
                     isHindi = isHindi,
                     isDarkTheme = isDarkTheme,
                     onToggleLanguage = { isHindi = !isHindi },
-                    onToggleTheme = { isDarkTheme = !isDarkTheme }
+                    onToggleTheme = { isDarkTheme = !isDarkTheme },
+                    pendingDeepLink = pendingDeepLinkState.value,
+                    onConsumeDeepLink = { pendingDeepLinkState.value = null }
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractDeepLinkFromIntent(intent)?.let { pendingDeepLinkState.value = it }
+    }
+
+    private fun extractDeepLinkFromIntent(intent: Intent?): NotificationDeepLinkRequest? {
+        if (intent == null) return null
+        val route = intent.getStringExtra(NotificationChannelHelper.EXTRA_DEEP_LINK_ROUTE)
+            ?: intent.getStringExtra("deepLinkRoute")
+            ?: ""
+        val serviceId = intent.getStringExtra(NotificationChannelHelper.EXTRA_TARGET_SERVICE_ID)
+            ?: intent.getStringExtra("targetServiceId")
+            ?: ""
+        val notifId = intent.getStringExtra(NotificationChannelHelper.EXTRA_NOTIFICATION_ID)
+            ?: intent.getStringExtra("notificationId")
+            ?: ""
+        if (route.isBlank() && serviceId.isBlank() && notifId.isBlank()) return null
+        return NotificationDeepLinkRequest(
+            notificationId = notifId,
+            deepLinkRoute = route.ifBlank { if (serviceId.isNotBlank()) "service:$serviceId" else "home" },
+            targetServiceId = serviceId
+        )
     }
 }
 
@@ -179,11 +257,29 @@ private sealed interface ScreenDestination {
     data class OrderConfirmation(val order: ServiceOrder) : ScreenDestination {
         override val navRank: Int = 13
     }
+    data class OnlinePaymentFlow(
+        val service: ServiceItem,
+        val initialStep: Int = 1,
+        val order: ServiceOrder? = null,
+        val payment: PaymentRecord? = null
+    ) : ScreenDestination {
+        override val navRank: Int = 14
+    }
     data object MyOrders : ScreenDestination {
         override val navRank: Int = 20
     }
     data class OrderDetail(val orderId: String, val initialOrder: ServiceOrder) : ScreenDestination {
         override val navRank: Int = 21
+    }
+    data class Documents(
+        val initialReplacingDocId: String = "",
+        val initialPreselectedTypeKey: String = "",
+        val attachToOrderId: String = "",
+        val attachToOrderNumber: String = "",
+        val returnToServiceOrderForm: ServiceItem? = null,
+        val returnToOrderDetail: ServiceOrder? = null
+    ) : ScreenDestination {
+        override val navRank: Int = 25
     }
     data object Profile : ScreenDestination {
         override val navRank: Int = 30
@@ -202,6 +298,8 @@ fun AppNavigation(
     isDarkTheme: Boolean,
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
+    pendingDeepLink: NotificationDeepLinkRequest? = null,
+    onConsumeDeepLink: () -> Unit = {},
     auth: FirebaseAuth = Firebase.auth
 ) {
     val context = LocalContext.current
@@ -211,8 +309,8 @@ fun AppNavigation(
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val activeSession by AuthSessionStore.sessionFlow.collectAsStateWithLifecycle()
 
-    // Activate Login with Google & Login with Mobile Number gate
-    var bypassLoginGate by rememberSaveable { mutableStateOf(false) }
+    // Temporarily disable startup login gate so app opens directly to Home screen
+    var bypassLoginGate by rememberSaveable { mutableStateOf(true) }
     var hasSeenOnboarding by rememberSaveable { mutableStateOf(true) }
     var autoOpenAdminPanelOnEnter by rememberSaveable { mutableStateOf(false) }
 
@@ -270,7 +368,8 @@ fun AppNavigation(
                 val resolvedName = user?.displayName ?: session?.displayName ?: ""
                 val resolvedPhone = user?.phoneNumber ?: session?.phoneNumber
                 val isGoogleAdminUser = session?.isAdminGoogle == true ||
-                    resolvedEmail?.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true) == true
+                    resolvedEmail?.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true) == true ||
+                    bypassLoginGate
 
                 AuthenticatedPortalScreen(
                     currentUserId = resolvedUid,
@@ -286,6 +385,8 @@ fun AppNavigation(
                     isDarkTheme = isDarkTheme,
                     onToggleLanguage = onToggleLanguage,
                     onToggleTheme = onToggleTheme,
+                    pendingDeepLink = pendingDeepLink,
+                    onConsumeDeepLink = onConsumeDeepLink,
                     onShowSignInScreen = {
                         AuthSessionStore.clearSession(context)
                         bypassLoginGate = false
@@ -310,11 +411,14 @@ private fun AuthenticatedPortalScreen(
     isDarkTheme: Boolean,
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
+    pendingDeepLink: NotificationDeepLinkRequest? = null,
+    onConsumeDeepLink: () -> Unit = {},
     onShowSignInScreen: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val notificationPrefsRepo = remember(context) { NotificationPreferencesRepository(context.applicationContext) }
 
     val viewModel: AdityaViewModel = viewModel(
         key = "${currentUserId}_${initialIsAdmin}",
@@ -323,8 +427,14 @@ private fun AuthenticatedPortalScreen(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val databaseId = app.getString(R.string.firestore_database_id).trim()
+                val db = runCatching {
+                    if (databaseId.isNotEmpty() && databaseId != "(default)") {
+                        FirebaseFirestore.getInstance(databaseId)
+                    } else {
+                        FirebaseFirestore.getInstance()
+                    }
+                }.getOrElse { FirebaseFirestore.getInstance() }
                 AdityaViewModel(
                     repository = AdityaRepository(db, Firebase.auth),
                     currentUserId = currentUserId,
@@ -350,6 +460,30 @@ private fun AuthenticatedPortalScreen(
     val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
     val contactConfig by viewModel.centerContactConfig.collectAsStateWithLifecycle()
 
+    // Push Notification & Inbox state streams
+    val customerNotifications by viewModel.customerNotificationsState.collectAsStateWithLifecycle()
+    val adminNotificationHistory by viewModel.adminNotificationHistoryState.collectAsStateWithLifecycle()
+    val adminRegisteredDevices by viewModel.adminRegisteredDevicesState.collectAsStateWithLifecycle()
+    val readNotificationIds by viewModel.readNotificationIdsState.collectAsStateWithLifecycle()
+    val unreadNotificationCount by viewModel.unreadNotificationCountState.collectAsStateWithLifecycle()
+    val isSendingNotification by viewModel.isSendingNotification.collectAsStateWithLifecycle()
+    val customerDocuments by viewModel.customerDocumentsState.collectAsStateWithLifecycle()
+    val paymentSettings by viewModel.paymentSettingsState.collectAsStateWithLifecycle()
+    val payments by viewModel.paymentsState.collectAsStateWithLifecycle()
+    val latestActivePayment by viewModel.latestActivePayment.collectAsStateWithLifecycle()
+
+    val notificationPrefsState by notificationPrefsRepo.preferencesFlow.collectAsStateWithLifecycle(
+        initialValue = CustomerNotificationPreferencesState(
+            systemPermissionGranted = NotificationChannelHelper.isSystemNotificationPermissionGranted(context)
+        )
+    )
+    val localReadIds by notificationPrefsRepo.localReadNotificationIdsFlow.collectAsStateWithLifecycle(
+        initialValue = emptySet()
+    )
+    val cachedFcmNotifications by notificationPrefsRepo.cachedNotificationsFlow.collectAsStateWithLifecycle(
+        initialValue = emptyList()
+    )
+
     var currentDestination by remember {
         mutableStateOf<ScreenDestination>(
             if (autoOpenAdminPanel) ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
@@ -360,6 +494,82 @@ private fun AuthenticatedPortalScreen(
     var activeQuickMenuSection by remember { mutableStateOf<QuickMenuDialogSection?>(null) }
     var quickWhatsAppServiceFromMenu by remember { mutableStateOf<ServiceItem?>(null) }
     var openAddServiceTrigger by remember { mutableStateOf(false) }
+    var headerSearchFocusTrigger by remember { mutableIntStateOf(0) }
+    var showNotificationsDialog by remember { mutableStateOf(false) }
+    var showFirstLaunchNotifRationale by rememberSaveable { mutableStateOf(false) }
+
+    // Android 13+ POST_NOTIFICATIONS runtime permission launcher
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        coroutineScope.launch {
+            notificationPrefsRepo.markFirstLaunchPromptSeen()
+            val token = notificationPrefsRepo.fetchOrGetFcmToken()
+            val instId = notificationPrefsRepo.ensureInstallationId()
+            val scopedDeviceId = notificationPrefsRepo.buildUserScopedDeviceId(instId, currentUserId)
+            notificationPrefsRepo.syncFcmTopicSubscriptions()
+            viewModel.syncFcmDeviceRegistration(
+                deviceId = scopedDeviceId,
+                fcmToken = token,
+                notificationsEnabled = notificationPrefsState.masterNotificationsEnabled,
+                systemPermissionGranted = granted || NotificationChannelHelper.isSystemNotificationPermissionGranted(context),
+                promotionalOptIn = notificationPrefsState.promotionalOptIn,
+                subscribedTopics = notificationPrefsState.subscribedTopics,
+                isTestDevice = notificationPrefsState.isRegisteredTestDevice,
+                announceResult = true
+            )
+        }
+    }
+
+    val requestOrOpenSystemNotificationSettings: () -> Unit = {
+        val currentlyGranted = NotificationChannelHelper.isSystemNotificationPermissionGranted(context)
+        if (!currentlyGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            runCatching {
+                val settingsIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(settingsIntent)
+            }
+        }
+    }
+
+    // Merge local cached notifications & read IDs into ViewModel
+    LaunchedEffect(cachedFcmNotifications, localReadIds) {
+        viewModel.mergeCachedNotifications(cachedFcmNotifications, localReadIds)
+    }
+
+    // Listen for live foreground FCM messages from AdityaFirebaseMessagingService
+    LaunchedEffect(Unit) {
+        AdityaFirebaseMessagingService.incomingNotifications.collect { incomingCampaign ->
+            viewModel.mergeCachedNotifications(listOf(incomingCampaign), localReadIds)
+        }
+    }
+
+    // Initialize installation ID, FCM token, topic subscriptions, and Firestore /fcm_devices sync
+    LaunchedEffect(currentUserId, notificationPrefsState.masterNotificationsEnabled, notificationPrefsState.subscribedTopics) {
+        val instId = notificationPrefsRepo.ensureInstallationId()
+        val token = notificationPrefsRepo.fetchOrGetFcmToken()
+        notificationPrefsRepo.syncFcmTopicSubscriptions()
+        val scopedDeviceId = notificationPrefsRepo.buildUserScopedDeviceId(instId, currentUserId)
+        val osGranted = NotificationChannelHelper.isSystemNotificationPermissionGranted(context)
+        viewModel.syncFcmDeviceRegistration(
+            deviceId = scopedDeviceId,
+            fcmToken = token,
+            notificationsEnabled = notificationPrefsState.masterNotificationsEnabled,
+            systemPermissionGranted = osGranted,
+            promotionalOptIn = notificationPrefsState.promotionalOptIn,
+            subscribedTopics = notificationPrefsState.subscribedTopics,
+            isTestDevice = notificationPrefsState.isRegisteredTestDevice,
+            announceResult = false
+        )
+
+        if (!osGranted && !notificationPrefsState.hasSeenFirstLaunchPrompt && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            showFirstLaunchNotifRationale = true
+        }
+    }
 
     val triggerGoogleAdminSignInAndOpenPanel: () -> Unit = {
         onGoogleSignInClicked(
@@ -395,41 +605,121 @@ private fun AuthenticatedPortalScreen(
     }
     val cloudDocCount = (servicesState as? UiState.Success)?.data?.size ?: 0
 
+    // Safe Deep-Link Navigation Handler (handles specific orders, active services, screens, and archived/deleted services)
+    val navigateToDeepLinkSafely: (String, String, String) -> Unit = { notifId, route, targetServiceId ->
+        if (notifId.isNotBlank()) {
+            coroutineScope.launch { notificationPrefsRepo.markNotificationReadLocally(notifId) }
+            viewModel.markNotificationRead(notifId)
+        }
+        val cleanRoute = route.trim()
+        val resolvedOrderId = if (cleanRoute.startsWith("order:", ignoreCase = true)) {
+            cleanRoute.substringAfter(":").trim()
+        } else {
+            ""
+        }
+        val resolvedServiceId = targetServiceId.trim().ifBlank {
+            if (cleanRoute.startsWith("service:", ignoreCase = true)) {
+                cleanRoute.substringAfter(":").trim()
+            } else {
+                ""
+            }
+        }
+
+        when {
+            resolvedOrderId.isNotBlank() -> {
+                val matchedOrder = availableOrders.find {
+                    it.id == resolvedOrderId || it.orderNumber.equals(resolvedOrderId, ignoreCase = true)
+                }
+                // Enforce strict customer isolation: only the order's owner or an authorized admin can open it
+                if (matchedOrder != null && (matchedOrder.userId == currentUserId || isAdmin)) {
+                    currentDestination = ScreenDestination.OrderDetail(
+                        orderId = matchedOrder.id,
+                        initialOrder = matchedOrder
+                    )
+                } else {
+                    currentDestination = ScreenDestination.MyOrders
+                }
+            }
+            resolvedServiceId.isNotBlank() -> {
+                val matchedService = availableServices.find { it.id == resolvedServiceId }
+                if (matchedService != null && matchedService.active && !matchedService.isArchived) {
+                    currentDestination = ScreenDestination.ServiceDetail(matchedService)
+                } else {
+                    // Graceful fallback when targeted service is disabled, archived, or deleted
+                    currentDestination = ScreenDestination.Home
+                }
+            }
+            cleanRoute.equals("my_orders", ignoreCase = true) -> {
+                currentDestination = ScreenDestination.MyOrders
+            }
+            cleanRoute.equals("documents", ignoreCase = true) ||
+                cleanRoute.startsWith("document:", ignoreCase = true) -> {
+                currentDestination = ScreenDestination.Documents()
+            }
+            cleanRoute.equals("profile", ignoreCase = true) -> {
+                currentDestination = ScreenDestination.Profile
+            }
+            cleanRoute.equals("admin", ignoreCase = true) && isAdmin -> {
+                currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.NOTIFICATION_CENTER)
+            }
+            else -> {
+                currentDestination = ScreenDestination.Home
+            }
+        }
+    }
+
+    LaunchedEffect(pendingDeepLink, availableServices, availableOrders) {
+        val req = pendingDeepLink ?: return@LaunchedEffect
+        navigateToDeepLinkSafely(req.notificationId, req.deepLinkRoute, req.targetServiceId)
+        onConsumeDeepLink()
+    }
+
+    val hasUnreadNotifications = unreadNotificationCount > 0
+
     val activeTab = when (currentDestination) {
         is ScreenDestination.Home,
         is ScreenDestination.ServiceDetail,
         is ScreenDestination.OrderForm,
         is ScreenDestination.OrderConfirmation,
-        is ScreenDestination.AdminDashboard -> 0
+        is ScreenDestination.OnlinePaymentFlow -> 0
+        is ScreenDestination.AdminDashboard -> 1
         is ScreenDestination.MyOrders,
-        is ScreenDestination.OrderDetail -> 1
-        is ScreenDestination.Profile -> 2
+        is ScreenDestination.OrderDetail -> 2
+        is ScreenDestination.Documents -> 3
+        is ScreenDestination.Profile -> 4
     }
 
     if (currentDestination !is ScreenDestination.Home) {
         BackHandler {
             currentDestination = when (val dest = currentDestination) {
                 is ScreenDestination.OrderForm -> ScreenDestination.ServiceDetail(dest.service)
+                is ScreenDestination.OnlinePaymentFlow -> {
+                    if (dest.order != null) {
+                        ScreenDestination.OrderDetail(dest.order.id, dest.order)
+                    } else {
+                        ScreenDestination.ServiceDetail(dest.service)
+                    }
+                }
                 is ScreenDestination.OrderDetail -> ScreenDestination.MyOrders
+                is ScreenDestination.Documents -> {
+                    when {
+                        dest.returnToOrderDetail != null -> ScreenDestination.OrderDetail(
+                            orderId = dest.returnToOrderDetail.id,
+                            initialOrder = dest.returnToOrderDetail
+                        )
+                        dest.returnToServiceOrderForm != null -> ScreenDestination.OrderForm(dest.returnToServiceOrderForm)
+                        else -> ScreenDestination.Home
+                    }
+                }
                 else -> ScreenDestination.Home
             }
         }
     }
 
-    val topBarAnim = rememberInfiniteTransition(label = "top_bar_glow_line")
-    val topBarSweep by topBarAnim.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "top_bar_sweep"
-    )
-
     AmbientCyberGlassBackground(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isWideScreen = maxWidth >= 640.dp
+            val isCompactHeader = maxWidth < 360.dp
 
             Scaffold(
                 contentWindowInsets = WindowInsets.safeDrawing,
@@ -438,29 +728,65 @@ private fun AuthenticatedPortalScreen(
                     Column {
                         TopAppBar(
                             title = {
+                                val headerLocationText = remember(contactConfig.location, isHindi) {
+                                    val cleanLoc = contactConfig.location.substringBefore("-").trim()
+                                    if (isHindi) "कटेया, गोपालगंज, बिहार" else cleanLoc.ifBlank { "Kateya, Gopalganj, Bihar" }
+                                }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(if (isCompactHeader) 8.dp else 10.dp)
                                 ) {
-                                    AdityaBrandEmblem(size = 40.dp, cornerRadius = 12.dp)
-                                    Column(modifier = Modifier.weight(1f, fill = false)) {
+                                    AdityaBrandEmblem(
+                                        size = if (isCompactHeader) 38.dp else 44.dp,
+                                        cornerRadius = 11.dp
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                                    ) {
                                         Text(
-                                            text = if (isHindi) "आदित्य ऑनलाइन सेंटर" else "Aditya Online Center",
-                                            style = MaterialTheme.typography.titleLarge,
+                                            text = if (isHindi) {
+                                                "आदित्य ऑनलाइन सेंटर"
+                                            } else {
+                                                contactConfig.centerName.ifBlank { "Aditya Online Center" }
+                                            },
+                                            style = if (isCompactHeader) {
+                                                MaterialTheme.typography.titleSmall
+                                            } else {
+                                                MaterialTheme.typography.titleMedium
+                                            },
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = Color.White,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
-                                            PulsingDotIndicator(color = ElectricCyan, dotSize = 6.dp)
+                                            Icon(
+                                                imageVector = Icons.Default.LocationOn,
+                                                contentDescription = null,
+                                                tint = ElectricCyan,
+                                                modifier = Modifier.size(12.dp)
+                                            )
                                             Text(
-                                                text = if (isHindi) "कटेया, गोपालगंज • बिहार" else "Kateya, Gopalganj • Bihar",
-                                                style = MaterialTheme.typography.labelMedium,
+                                                text = headerLocationText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
                                                 color = ElectricCyan,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (!isCompactHeader) {
+                                            Text(
+                                                text = "YOUR DIGITAL SERVICE PARTNER",
+                                                fontSize = 8.sp,
+                                                lineHeight = 9.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = 0.5.sp,
+                                                color = Color(0xFF94A3B8),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -469,50 +795,146 @@ private fun AuthenticatedPortalScreen(
                                 }
                             },
                             actions = {
-                                OutlinedButton(
-                                    onClick = onToggleLanguage,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(
-                                        width = 1.dp,
-                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                val actionBtnSize = if (isCompactHeader) 34.dp else 36.dp
+                                // 1. Circular Search Icon Button
+                                Surface(
+                                    onClick = {
+                                        if (currentDestination !is ScreenDestination.Home) {
+                                            currentDestination = ScreenDestination.Home
+                                        }
+                                        headerSearchFocusTrigger += 1
+                                    },
+                                    shape = CircleShape,
+                                    color = Color(0xFF0A1428),
+                                    border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.38f)),
                                     modifier = Modifier
-                                        .padding(end = 4.dp)
+                                        .padding(horizontal = 3.dp)
+                                        .size(actionBtnSize)
+                                        .minimumInteractiveComponentSize()
+                                        .bounceClick()
+                                        .testTag("top_bar_search_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Search,
+                                            contentDescription = if (isHindi) "सेवाएं खोजें" else "Search Services",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+
+                                // 2. Circular Notification Bell Button with unread badge count
+                                Surface(
+                                    onClick = {
+                                        showNotificationsDialog = true
+                                    },
+                                    shape = CircleShape,
+                                    color = Color(0xFF0A1428),
+                                    border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.38f)),
+                                    modifier = Modifier
+                                        .padding(horizontal = 3.dp)
+                                        .size(actionBtnSize)
+                                        .minimumInteractiveComponentSize()
+                                        .bounceClick()
+                                        .testTag("top_bar_notifications_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        BadgedBox(
+                                            badge = {
+                                                if (hasUnreadNotifications) {
+                                                    Badge(
+                                                        containerColor = Color(0xFFFF3B5C),
+                                                        contentColor = Color.White,
+                                                        modifier = Modifier.testTag("top_bar_notification_badge")
+                                                    ) {
+                                                        Text(
+                                                            text = unreadNotificationCount.coerceAtMost(99).toString(),
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = if (hasUnreadNotifications) {
+                                                    Icons.Filled.Notifications
+                                                } else {
+                                                    Icons.Outlined.Notifications
+                                                },
+                                                contentDescription = if (isHindi) "सूचनाएं" else "Notifications",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // 3. Language Switch Pill with Globe Icon ("🌐 हिंदी ▾" / "🌐 EN ▾")
+                                Surface(
+                                    onClick = onToggleLanguage,
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFF0A1428),
+                                    border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.38f)),
+                                    modifier = Modifier
+                                        .padding(horizontal = 3.dp)
+                                        .height(actionBtnSize)
                                         .minimumInteractiveComponentSize()
                                         .bounceClick()
                                         .testTag("top_bar_language_toggle")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Language,
-                                        contentDescription = null,
-                                        tint = NeonOrange,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (isHindi) "EN" else "हिंदी",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = if (isCompactHeader) 7.dp else 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (!isCompactHeader) {
+                                            Icon(
+                                                imageVector = Icons.Default.Language,
+                                                contentDescription = null,
+                                                tint = ElectricCyan,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = if (isHindi) "EN" else "हिंदी",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            tint = ElectricCyan,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                 }
 
-                                // Top-Right Three-Dot Icon Menu (Contact Me, Social Media, Order Services, Admin Panel)
-                                Box {
-                                    IconButton(
+                                // 4. Top-Right Hamburger Menu Button (Contact Me, Social Media, Order Services, Admin Panel)
+                                Box(modifier = Modifier.padding(start = 3.dp, end = 4.dp)) {
+                                    Surface(
                                         onClick = { isTopMoreMenuExpanded = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color(0xFF0A1428),
+                                        border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.38f)),
                                         modifier = Modifier
+                                            .size(actionBtnSize)
                                             .minimumInteractiveComponentSize()
+                                            .bounceClick()
                                             .testTag("top_bar_more_menu_button")
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.MoreVert,
-                                            contentDescription = "Quick Menu",
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Menu,
+                                                contentDescription = "Quick Menu",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
 
                                     DropdownMenu(
@@ -591,6 +1013,27 @@ private fun AuthenticatedPortalScreen(
                                             modifier = Modifier.testTag("menu_item_order_services")
                                         )
 
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = if (isHindi) "भाषा बदलें (Switch to English)" else "Switch Language (हिंदी)",
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Language,
+                                                    contentDescription = null,
+                                                    tint = ElectricCyan,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                isTopMoreMenuExpanded = false
+                                                onToggleLanguage()
+                                            }
+                                        )
+
                                         if (isAdmin) {
                                             HorizontalDivider(
                                                 color = Color.White.copy(alpha = 0.14f),
@@ -624,26 +1067,8 @@ private fun AuthenticatedPortalScreen(
                                 }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = glassCardContainerColor(alpha = 0.78f)
+                                containerColor = Color(0xFF040915).copy(alpha = 0.96f)
                             )
-                        )
-                        // Animated Shimmering Neon Top Bar Accent Line
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.dp)
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(
-                                            ElectricCyan,
-                                            NeonOrange,
-                                            RoyalBlueAccent,
-                                            ElectricCyan
-                                        ),
-                                        start = Offset(topBarSweep * 500f, 0f),
-                                        end = Offset(500f + topBarSweep * 500f, 0f)
-                                    )
-                                )
                         )
                     }
                 },
@@ -652,117 +1077,249 @@ private fun AuthenticatedPortalScreen(
                         Column {
                             HorizontalDivider(
                                 thickness = 1.dp,
-                                color = ElectricCyan.copy(alpha = 0.25f)
+                                color = ElectricCyan.copy(alpha = 0.28f)
                             )
                             NavigationBar(
-                                containerColor = glassCardContainerColor(alpha = 0.92f),
-                                tonalElevation = 0.dp
+                                containerColor = Color(0xFF050A18).copy(alpha = 0.98f),
+                                tonalElevation = 0.dp,
+                                windowInsets = NavigationBarDefaults.windowInsets
                             ) {
+                                val isHomeSelected = activeTab == 0
+                                val isAdminSelected = activeTab == 1
+                                val isOrdersSelected = activeTab == 2
+                                val isDocumentsSelected = activeTab == 3
+                                val isProfileSelected = activeTab == 4
+                                val pillBrush = Brush.horizontalGradient(
+                                    colors = listOf(ElectricBlue, VividViolet, LuminousPurple)
+                                )
+
                                 NavigationBarItem(
-                                    selected = activeTab == 0,
-                                    onClick = { currentDestination = ScreenDestination.Home },
+                                    selected = isHomeSelected,
+                                    onClick = {
+                                        activeQuickMenuSection = null
+                                        currentDestination = ScreenDestination.Home
+                                    },
+                                    alwaysShowLabel = true,
                                     icon = {
-                                        Icon(
-                                            imageVector = if (activeTab == 0) Icons.Filled.Home else Icons.Outlined.Home,
-                                            contentDescription = "Services"
-                                        )
+                                        Box(
+                                            modifier = if (isHomeSelected) {
+                                                Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(pillBrush)
+                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                            } else {
+                                                Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                            },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isHomeSelected) Icons.Filled.Home else Icons.Outlined.Home,
+                                                contentDescription = "Home",
+                                                tint = if (isHomeSelected) Color.White else Color(0xFF94A3B8)
+                                            )
+                                        }
                                     },
                                     label = {
                                         Text(
-                                            text = if (isHindi) "सेवाएं" else "Services",
-                                            fontWeight = if (activeTab == 0) FontWeight.Bold else FontWeight.Normal,
+                                            text = if (isHindi) "होम" else "Home",
+                                            fontWeight = if (isHomeSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                             maxLines = 1,
-                                            softWrap = false
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = ElectricCyan,
+                                        selectedIconColor = Color.White,
                                         selectedTextColor = ElectricCyan,
-                                        indicatorColor = RoyalBlueAccent.copy(alpha = 0.25f),
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        indicatorColor = Color.Transparent,
+                                        unselectedIconColor = Color(0xFF94A3B8),
+                                        unselectedTextColor = Color(0xFF94A3B8)
                                     ),
                                     modifier = Modifier.testTag("nav_tab_home")
                                 )
                                 NavigationBarItem(
-                                    selected = activeTab == 1,
-                                    onClick = { currentDestination = ScreenDestination.MyOrders },
+                                    selected = isAdminSelected,
+                                    onClick = {
+                                        activeQuickMenuSection = null
+                                        if (!isAdmin) {
+                                            viewModel.activateAdminAccess(
+                                                currentUserEmail ?: BOOTSTRAPPED_ADMIN_EMAIL
+                                            )
+                                        }
+                                        currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                                    },
+                                    alwaysShowLabel = true,
                                     icon = {
-                                        Icon(
-                                            imageVector = if (activeTab == 1) Icons.AutoMirrored.Filled.ReceiptLong else Icons.AutoMirrored.Outlined.ReceiptLong,
-                                            contentDescription = "My Orders"
-                                        )
+                                        Box(
+                                            modifier = if (isAdminSelected) {
+                                                Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(pillBrush)
+                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                            } else {
+                                                Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                            },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AdminPanelSettings,
+                                                contentDescription = "Admin",
+                                                tint = if (isAdminSelected) Color.White else Color(0xFF94A3B8)
+                                            )
+                                        }
                                     },
                                     label = {
                                         Text(
-                                            text = if (isHindi) "मेरे ऑर्डर" else "My Orders",
-                                            fontWeight = if (activeTab == 1) FontWeight.Bold else FontWeight.Normal,
+                                            text = if (isHindi) "एडमिन" else "Admin",
+                                            fontWeight = if (isAdminSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                             maxLines = 1,
-                                            softWrap = false
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = ElectricCyan,
+                                        selectedIconColor = Color.White,
                                         selectedTextColor = ElectricCyan,
-                                        indicatorColor = RoyalBlueAccent.copy(alpha = 0.25f),
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        indicatorColor = Color.Transparent,
+                                        unselectedIconColor = Color(0xFF94A3B8),
+                                        unselectedTextColor = Color(0xFF94A3B8)
+                                    ),
+                                    modifier = Modifier.testTag("nav_tab_admin")
+                                )
+                                NavigationBarItem(
+                                    selected = isOrdersSelected,
+                                    onClick = {
+                                        activeQuickMenuSection = null
+                                        currentDestination = ScreenDestination.MyOrders
+                                    },
+                                    alwaysShowLabel = true,
+                                    icon = {
+                                        Box(
+                                            modifier = if (isOrdersSelected) {
+                                                Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(pillBrush)
+                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                            } else {
+                                                Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                            },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isOrdersSelected) Icons.AutoMirrored.Filled.ReceiptLong else Icons.AutoMirrored.Outlined.ReceiptLong,
+                                                contentDescription = "My Orders",
+                                                tint = if (isOrdersSelected) Color.White else Color(0xFF94A3B8)
+                                            )
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (isHindi) "ऑर्डर" else "Orders",
+                                            fontWeight = if (isOrdersSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = Color.White,
+                                        selectedTextColor = ElectricCyan,
+                                        indicatorColor = Color.Transparent,
+                                        unselectedIconColor = Color(0xFF94A3B8),
+                                        unselectedTextColor = Color(0xFF94A3B8)
                                     ),
                                     modifier = Modifier.testTag("nav_tab_orders")
                                 )
                                 NavigationBarItem(
-                                    selected = activeQuickMenuSection == QuickMenuDialogSection.CONTACT_ME,
-                                    onClick = { activeQuickMenuSection = QuickMenuDialogSection.CONTACT_ME },
+                                    selected = isDocumentsSelected,
+                                    onClick = {
+                                        activeQuickMenuSection = null
+                                        currentDestination = ScreenDestination.Documents()
+                                    },
+                                    alwaysShowLabel = true,
                                     icon = {
-                                        Icon(
-                                            imageVector = if (activeQuickMenuSection == QuickMenuDialogSection.CONTACT_ME) {
-                                                Icons.AutoMirrored.Filled.Chat
+                                        Box(
+                                            modifier = if (isDocumentsSelected) {
+                                                Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(pillBrush)
+                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .padding(horizontal = 12.dp, vertical = 4.dp)
                                             } else {
-                                                Icons.AutoMirrored.Outlined.Chat
+                                                Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                                             },
-                                            contentDescription = "Support"
-                                        )
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isDocumentsSelected) Icons.Filled.Description else Icons.Outlined.Description,
+                                                contentDescription = "Documents",
+                                                tint = if (isDocumentsSelected) Color.White else Color(0xFF94A3B8)
+                                            )
+                                        }
                                     },
                                     label = {
                                         Text(
-                                            text = if (isHindi) "सहायता" else "Support",
-                                            fontWeight = if (activeQuickMenuSection == QuickMenuDialogSection.CONTACT_ME) FontWeight.Bold else FontWeight.Normal,
+                                            text = if (isHindi) "दस्तावेज़" else "Documents",
+                                            fontWeight = if (isDocumentsSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                             maxLines = 1,
-                                            softWrap = false
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = NeonOrange,
-                                        selectedTextColor = NeonOrange,
-                                        indicatorColor = NeonOrange.copy(alpha = 0.20f),
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        selectedIconColor = Color.White,
+                                        selectedTextColor = ElectricCyan,
+                                        indicatorColor = Color.Transparent,
+                                        unselectedIconColor = Color(0xFF94A3B8),
+                                        unselectedTextColor = Color(0xFF94A3B8)
                                     ),
-                                    modifier = Modifier.testTag("nav_tab_support")
+                                    modifier = Modifier.testTag("nav_tab_documents")
                                 )
                                 NavigationBarItem(
-                                    selected = activeTab == 2,
-                                    onClick = { currentDestination = ScreenDestination.Profile },
+                                    selected = isProfileSelected,
+                                    onClick = {
+                                        activeQuickMenuSection = null
+                                        currentDestination = ScreenDestination.Profile
+                                    },
+                                    alwaysShowLabel = true,
                                     icon = {
-                                        Icon(
-                                            imageVector = if (activeTab == 2) Icons.Filled.Person else Icons.Outlined.Person,
-                                            contentDescription = "Profile and Help"
-                                        )
+                                        Box(
+                                            modifier = if (isProfileSelected) {
+                                                Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(pillBrush)
+                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                            } else {
+                                                Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                            },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isProfileSelected) Icons.Filled.Person else Icons.Outlined.Person,
+                                                contentDescription = "Profile",
+                                                tint = if (isProfileSelected) Color.White else Color(0xFF94A3B8)
+                                            )
+                                        }
                                     },
                                     label = {
                                         Text(
                                             text = if (isHindi) "प्रोफ़ाइल" else "Profile",
-                                            fontWeight = if (activeTab == 2) FontWeight.Bold else FontWeight.Normal,
+                                            fontWeight = if (isProfileSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                             maxLines = 1,
-                                            softWrap = false
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = ElectricCyan,
+                                        selectedIconColor = Color.White,
                                         selectedTextColor = ElectricCyan,
-                                        indicatorColor = RoyalBlueAccent.copy(alpha = 0.25f),
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        indicatorColor = Color.Transparent,
+                                        unselectedIconColor = Color(0xFF94A3B8),
+                                        unselectedTextColor = Color(0xFF94A3B8)
                                     ),
                                     modifier = Modifier.testTag("nav_tab_profile")
                                 )
@@ -778,7 +1335,7 @@ private fun AuthenticatedPortalScreen(
                 ) {
                     if (isWideScreen) {
                         NavigationRail(
-                            containerColor = glassCardContainerColor(alpha = 0.88f),
+                            containerColor = Color(0xFF060A17).copy(alpha = 0.94f),
                             modifier = Modifier.fillMaxHeight()
                         ) {
                             NavigationRailItem(
@@ -787,39 +1344,57 @@ private fun AuthenticatedPortalScreen(
                                 icon = {
                                     Icon(
                                         imageVector = if (activeTab == 0) Icons.Filled.Home else Icons.Outlined.Home,
-                                        contentDescription = "Services"
+                                        contentDescription = "Home"
                                     )
                                 },
-                                label = { Text(if (isHindi) "सेवाएं" else "Services") }
+                                label = { Text(if (isHindi) "होम" else "Home") }
                             )
                             NavigationRailItem(
                                 selected = activeTab == 1,
+                                onClick = {
+                                    if (!isAdmin) {
+                                        viewModel.activateAdminAccess(
+                                            currentUserEmail ?: BOOTSTRAPPED_ADMIN_EMAIL
+                                        )
+                                    }
+                                    currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Default.AdminPanelSettings,
+                                        contentDescription = "Admin"
+                                    )
+                                },
+                                label = { Text(if (isHindi) "एडमिन" else "Admin") }
+                            )
+                            NavigationRailItem(
+                                selected = activeTab == 2,
                                 onClick = { currentDestination = ScreenDestination.MyOrders },
                                 icon = {
                                     Icon(
-                                        imageVector = if (activeTab == 1) Icons.AutoMirrored.Filled.ReceiptLong else Icons.AutoMirrored.Outlined.ReceiptLong,
+                                        imageVector = if (activeTab == 2) Icons.AutoMirrored.Filled.ReceiptLong else Icons.AutoMirrored.Outlined.ReceiptLong,
                                         contentDescription = "My Orders"
                                     )
                                 },
                                 label = { Text(if (isHindi) "मेरे ऑर्डर" else "My Orders") }
                             )
                             NavigationRailItem(
-                                selected = activeQuickMenuSection == QuickMenuDialogSection.CONTACT_ME,
-                                onClick = { activeQuickMenuSection = QuickMenuDialogSection.CONTACT_ME },
+                                selected = activeTab == 3,
+                                onClick = { currentDestination = ScreenDestination.Documents() },
                                 icon = {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Chat,
-                                        contentDescription = "Support"
+                                        imageVector = if (activeTab == 3) Icons.Filled.Description else Icons.Outlined.Description,
+                                        contentDescription = "Documents"
                                     )
                                 },
-                                label = { Text(if (isHindi) "सहायता" else "Support") }
+                                label = { Text(if (isHindi) "दस्तावेज़" else "Documents") }
                             )
                             NavigationRailItem(
-                                selected = activeTab == 2,
+                                selected = activeTab == 4,
                                 onClick = { currentDestination = ScreenDestination.Profile },
                                 icon = {
                                     Icon(
-                                        imageVector = if (activeTab == 2) Icons.Filled.Person else Icons.Outlined.Person,
+                                        imageVector = if (activeTab == 4) Icons.Filled.Person else Icons.Outlined.Person,
                                         contentDescription = "Profile"
                                     )
                                 },
@@ -953,7 +1528,11 @@ private fun AuthenticatedPortalScreen(
                                                 initialTab = if (svcToEdit != null) AdminDashboardTab.ADD_EDIT else AdminDashboardTab.OVERVIEW,
                                                 initialEditingService = svcToEdit
                                             )
-                                        }
+                                        },
+                                        onOpenSupportSection = {
+                                            activeQuickMenuSection = QuickMenuDialogSection.CONTACT_ME
+                                        },
+                                        headerSearchFocusTrigger = headerSearchFocusTrigger
                                     )
                                 }
 
@@ -987,6 +1566,12 @@ private fun AuthenticatedPortalScreen(
                                                 onOrderConfirmed = { confirmedOrder ->
                                                     currentDestination = ScreenDestination.OrderConfirmation(confirmedOrder)
                                                 }
+                                            )
+                                        },
+                                        onStartOnlinePaymentFlow = { svc ->
+                                            currentDestination = ScreenDestination.OnlinePaymentFlow(
+                                                service = svc,
+                                                initialStep = 1
                                             )
                                         }
                                     )
@@ -1023,7 +1608,14 @@ private fun AuthenticatedPortalScreen(
                                                 }
                                             )
                                         },
-                                        contactConfig = contactConfig
+                                        contactConfig = contactConfig,
+                                        customerDocuments = customerDocuments,
+                                        onOpenDocumentUploadVault = { preselectedTypeKey ->
+                                            currentDestination = ScreenDestination.Documents(
+                                                initialPreselectedTypeKey = preselectedTypeKey,
+                                                returnToServiceOrderForm = latestService
+                                            )
+                                        }
                                     )
                                 }
 
@@ -1040,7 +1632,101 @@ private fun AuthenticatedPortalScreen(
                                         onBackToHome = {
                                             currentDestination = ScreenDestination.Home
                                         },
-                                        contactConfig = contactConfig
+                                        contactConfig = contactConfig,
+                                        onOpenDigitalReceiptFlow = { confirmedOrder, step ->
+                                            val matchedSvc = availableServices.firstOrNull { it.id == confirmedOrder.serviceId }
+                                                ?: DefaultCatalogueSeed.services.first()
+                                            val matchedPay = viewModel.findOrBuildPaymentForOrder(confirmedOrder)
+                                            viewModel.setActivePaymentRecord(matchedPay)
+                                            currentDestination = ScreenDestination.OnlinePaymentFlow(
+                                                service = matchedSvc,
+                                                initialStep = step,
+                                                order = confirmedOrder,
+                                                payment = matchedPay
+                                            )
+                                        }
+                                    )
+                                }
+
+                                is ScreenDestination.OnlinePaymentFlow -> {
+                                    val resolvedPayment = remember(destination.payment, destination.order, payments, latestActivePayment) {
+                                        destination.payment?.let { initPay ->
+                                            payments.firstOrNull { it.effectiveId == initPay.effectiveId } ?: initPay
+                                        } ?: destination.order?.let { ord ->
+                                            viewModel.findOrBuildPaymentForOrder(ord)
+                                        } ?: latestActivePayment
+                                    }
+                                    OnlinePaymentAndReceiptFlowScreen(
+                                        service = destination.service,
+                                        activeOrder = destination.order,
+                                        activePayment = resolvedPayment,
+                                        customerDocuments = customerDocuments,
+                                        businessSettings = contactConfig,
+                                        paymentSettings = paymentSettings,
+                                        language = if (isHindi) AppLanguage.HINDI else AppLanguage.ENGLISH,
+                                        defaultCustomerName = userProfile?.name?.ifBlank { currentUserDisplayName ?: "Rohan Kumar" }
+                                            ?: (currentUserDisplayName ?: "Rohan Kumar"),
+                                        defaultCustomerPhone = userProfile?.phone?.ifBlank { currentUserPhone ?: "9876543210" }
+                                            ?: (currentUserPhone ?: "9876543210"),
+                                        defaultCustomerEmail = userProfile?.email?.ifBlank { currentUserEmail ?: "customer@adityaonline.in" }
+                                            ?: (currentUserEmail ?: "customer@adityaonline.in"),
+                                        isAdminUser = isAdmin,
+                                        initialStepNumber = destination.initialStep,
+                                        onInitiateOrderAndPayment = { name, phone, email, summary, docLinks, discount, coupon, method, onCreated ->
+                                            viewModel.initiateOrderAndPayment(
+                                                service = destination.service,
+                                                customerName = name,
+                                                customerPhone = phone,
+                                                customerEmail = email,
+                                                applicantDetailsSummary = summary,
+                                                documentLinks = docLinks,
+                                                discountAmount = discount,
+                                                couponCode = coupon,
+                                                paymentMethod = method,
+                                                onCreated = onCreated
+                                            )
+                                        },
+                                        onSubmitManualPaymentClaim = { payId, ordId, utr, timeTxt, screenshotPath, method, onSubmitted ->
+                                            viewModel.submitManualPaymentVerification(
+                                                paymentId = payId,
+                                                orderId = ordId,
+                                                transactionReference = utr,
+                                                paymentTimestampText = timeTxt,
+                                                screenshotPath = screenshotPath,
+                                                paymentMethod = method,
+                                                onSubmitted = onSubmitted
+                                            )
+                                        },
+                                        onAdminVerifyPayment = { payId, newStatus, note ->
+                                            viewModel.adminVerifyRejectOrRefundPayment(
+                                                paymentId = payId,
+                                                newStatus = newStatus,
+                                                verificationNote = note
+                                            )
+                                        },
+                                        onOpenclassicOrderForm = {
+                                            currentDestination = ScreenDestination.OrderForm(destination.service)
+                                        },
+                                        onOpenDocumentVault = {
+                                            currentDestination = ScreenDestination.Documents(
+                                                returnToServiceOrderForm = destination.service
+                                            )
+                                        },
+                                        onBackToHome = {
+                                            if (destination.order != null) {
+                                                currentDestination = ScreenDestination.OrderDetail(
+                                                    orderId = destination.order.id,
+                                                    initialOrder = destination.order
+                                                )
+                                            } else {
+                                                currentDestination = ScreenDestination.Home
+                                            }
+                                        },
+                                        onStatusMessage = { msg ->
+                                            if (msg.isNotBlank()) {
+                                                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
                                     )
                                 }
 
@@ -1075,12 +1761,103 @@ private fun AuthenticatedPortalScreen(
                                         onBack = { currentDestination = ScreenDestination.MyOrders },
                                         onSubmitUpiReference = viewModel::submitUpiReference,
                                         onCancelOrder = viewModel::cancelOrder,
-                                        onAdminUpdateOrder = viewModel::adminUpdateOrder,
-                                        contactConfig = contactConfig
+                                        onAdminUpdateOrder = { orderId, status, paymentStatus, adminNotes, deliveryFileUrl, rejectionReason ->
+                                            viewModel.adminUpdateOrder(
+                                                orderId = orderId,
+                                                status = status,
+                                                paymentStatus = paymentStatus,
+                                                adminNotes = adminNotes,
+                                                deliveryFileUrl = deliveryFileUrl,
+                                                rejectionOrCancelReason = rejectionReason,
+                                                onAutoNotificationDispatched = { autoCampaign ->
+                                                    if (autoCampaign != null) {
+                                                        coroutineScope.launch {
+                                                            notificationPrefsRepo.cacheIncomingNotification(autoCampaign)
+                                                        }
+                                                        if (autoCampaign.targetUserId == currentUserId &&
+                                                            notificationPrefsState.masterNotificationsEnabled
+                                                        ) {
+                                                            NotificationChannelHelper.showSystemNotification(
+                                                                context = context,
+                                                                notificationId = autoCampaign.id,
+                                                                title = autoCampaign.title,
+                                                                message = autoCampaign.message,
+                                                                category = autoCampaign.category,
+                                                                deepLinkRoute = autoCampaign.deepLinkRoute,
+                                                                targetServiceId = autoCampaign.targetServiceId,
+                                                                channelId = NotificationChannelHelper.CHANNEL_ORDERS_ID
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        },
+                                        contactConfig = contactConfig,
+                                        onOpenDocumentUploadForOrder = { ordId, ordNum ->
+                                            currentDestination = ScreenDestination.Documents(
+                                                attachToOrderId = ordId,
+                                                attachToOrderNumber = ordNum,
+                                                returnToOrderDetail = liveOrder
+                                            )
+                                        },
+                                        onOpenDigitalReceiptFlow = { ord, step ->
+                                            val matchedSvc = availableServices.firstOrNull { it.id == ord.serviceId }
+                                                ?: DefaultCatalogueSeed.services.first()
+                                            val matchedPay = viewModel.findOrBuildPaymentForOrder(ord)
+                                            viewModel.setActivePaymentRecord(matchedPay)
+                                            currentDestination = ScreenDestination.OnlinePaymentFlow(
+                                                service = matchedSvc,
+                                                initialStep = step,
+                                                order = ord,
+                                                payment = matchedPay
+                                            )
+                                        }
+                                    )
+                                }
+
+                                is ScreenDestination.Documents -> {
+                                    DocumentUploadSystemRootScreen(
+                                        isHindi = isHindi,
+                                        isAdmin = isAdmin,
+                                        currentUserId = currentUserId,
+                                        documents = customerDocuments,
+                                        initialReplacingDocumentId = destination.initialReplacingDocId,
+                                        initialPreselectedTypeKey = destination.initialPreselectedTypeKey,
+                                        attachToOrderId = destination.attachToOrderId,
+                                        attachToOrderNumber = destination.attachToOrderNumber,
+                                        onOpenNotifications = { showNotificationsDialog = true },
+                                        onSaveOrReplaceDocument = viewModel::saveOrReplaceDocument,
+                                        onDeleteDocument = viewModel::deleteCustomerDocument,
+                                        onAdminVerifyOrReject = viewModel::adminVerifyOrRejectDocument,
+                                        onStatusMessage = { msg ->
+                                            // Trigger banner feedback via ViewModel or toast
+                                            if (msg.isNotBlank()) {
+                                                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        onReturnToOrderIfAttached = {
+                                            when {
+                                                destination.returnToOrderDetail != null -> {
+                                                    currentDestination = ScreenDestination.OrderDetail(
+                                                        orderId = destination.returnToOrderDetail.id,
+                                                    initialOrder = destination.returnToOrderDetail
+                                                    )
+                                                }
+                                                destination.returnToServiceOrderForm != null -> {
+                                                    currentDestination = ScreenDestination.OrderForm(destination.returnToServiceOrderForm)
+                                                }
+                                                else -> {
+                                                    currentDestination = ScreenDestination.MyOrders
+                                                }
+                                            }
+                                        }
                                     )
                                 }
 
                                 is ScreenDestination.Profile -> {
+                                    val authoritativePrefs = notificationPrefsState.copy(
+                                        systemPermissionGranted = NotificationChannelHelper.isSystemNotificationPermissionGranted(context)
+                                    )
                                     ProfileAndHelpScreen(
                                         userProfile = userProfile,
                                         userEmail = currentUserEmail ?: currentUserPhone?.let { "+91 $it" },
@@ -1107,6 +1884,64 @@ private fun AuthenticatedPortalScreen(
                                         onGoogleAdminLoginAndOpenPanel = triggerGoogleAdminSignInAndOpenPanel,
                                         onOpenAdminDashboard = {
                                             currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                                        },
+                                        notificationPreferencesState = authoritativePrefs,
+                                        onRequestOrOpenSystemNotificationPermission = requestOrOpenSystemNotificationSettings,
+                                        onMasterNotificationsToggle = { enabled ->
+                                            coroutineScope.launch {
+                                                notificationPrefsRepo.setMasterNotificationsEnabled(enabled)
+                                                val instId = notificationPrefsRepo.ensureInstallationId()
+                                                val token = notificationPrefsRepo.fetchOrGetFcmToken()
+                                                viewModel.syncFcmDeviceRegistration(
+                                                    deviceId = notificationPrefsRepo.buildUserScopedDeviceId(instId, currentUserId),
+                                                    fcmToken = token,
+                                                    notificationsEnabled = enabled,
+                                                    systemPermissionGranted = NotificationChannelHelper.isSystemNotificationPermissionGranted(context),
+                                                    promotionalOptIn = notificationPrefsState.promotionalOptIn,
+                                                    subscribedTopics = notificationPrefsState.subscribedTopics,
+                                                    isTestDevice = notificationPrefsState.isRegisteredTestDevice,
+                                                    announceResult = true
+                                                )
+                                            }
+                                        },
+                                        onPromotionalNotificationsToggle = { enabled ->
+                                            coroutineScope.launch {
+                                                notificationPrefsRepo.setPromotionalOptIn(enabled)
+                                                val instId = notificationPrefsRepo.ensureInstallationId()
+                                                val token = notificationPrefsRepo.fetchOrGetFcmToken()
+                                                viewModel.syncFcmDeviceRegistration(
+                                                    deviceId = notificationPrefsRepo.buildUserScopedDeviceId(instId, currentUserId),
+                                                    fcmToken = token,
+                                                    notificationsEnabled = notificationPrefsState.masterNotificationsEnabled,
+                                                    systemPermissionGranted = NotificationChannelHelper.isSystemNotificationPermissionGranted(context),
+                                                    promotionalOptIn = enabled,
+                                                    subscribedTopics = notificationPrefsState.subscribedTopics,
+                                                    isTestDevice = notificationPrefsState.isRegisteredTestDevice,
+                                                    announceResult = true
+                                                )
+                                            }
+                                        },
+                                        onTopicSubscriptionToggle = { topicKey, subscribed ->
+                                            coroutineScope.launch {
+                                                notificationPrefsRepo.toggleTopicSubscription(topicKey, subscribed)
+                                                val instId = notificationPrefsRepo.ensureInstallationId()
+                                                val token = notificationPrefsRepo.fetchOrGetFcmToken()
+                                                val updatedTopics = if (subscribed) {
+                                                    notificationPrefsState.subscribedTopics + topicKey
+                                                } else {
+                                                    notificationPrefsState.subscribedTopics - topicKey
+                                                }
+                                                viewModel.syncFcmDeviceRegistration(
+                                                    deviceId = notificationPrefsRepo.buildUserScopedDeviceId(instId, currentUserId),
+                                                    fcmToken = token,
+                                                    notificationsEnabled = notificationPrefsState.masterNotificationsEnabled,
+                                                    systemPermissionGranted = NotificationChannelHelper.isSystemNotificationPermissionGranted(context),
+                                                    promotionalOptIn = notificationPrefsState.promotionalOptIn,
+                                                    subscribedTopics = updatedTopics,
+                                                    isTestDevice = notificationPrefsState.isRegisteredTestDevice,
+                                                    announceResult = false
+                                                )
+                                            }
                                         }
                                     )
                                 }
@@ -1141,13 +1976,142 @@ private fun AuthenticatedPortalScreen(
                                                 initialOrder = order
                                             )
                                         },
-                                        onAdminQuickUpdateOrder = viewModel::adminUpdateOrder
+                                        onAdminQuickUpdateOrder = { orderId, status, paymentStatus, adminNotes, deliveryFileUrl ->
+                                            viewModel.adminUpdateOrder(
+                                                orderId = orderId,
+                                                status = status,
+                                                paymentStatus = paymentStatus,
+                                                adminNotes = adminNotes,
+                                                deliveryFileUrl = deliveryFileUrl,
+                                                onAutoNotificationDispatched = { autoCampaign ->
+                                                    if (autoCampaign != null) {
+                                                        coroutineScope.launch {
+                                                            notificationPrefsRepo.cacheIncomingNotification(autoCampaign)
+                                                        }
+                                                        if (autoCampaign.targetUserId == currentUserId &&
+                                                            notificationPrefsState.masterNotificationsEnabled
+                                                        ) {
+                                                            NotificationChannelHelper.showSystemNotification(
+                                                                context = context,
+                                                                notificationId = autoCampaign.id,
+                                                                title = autoCampaign.title,
+                                                                message = autoCampaign.message,
+                                                                category = autoCampaign.category,
+                                                                deepLinkRoute = autoCampaign.deepLinkRoute,
+                                                                targetServiceId = autoCampaign.targetServiceId,
+                                                                channelId = NotificationChannelHelper.CHANNEL_ORDERS_ID
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        },
+                                        notificationHistory = adminNotificationHistory,
+                                        registeredDevices = adminRegisteredDevices,
+                                        isSendingNotification = isSendingNotification,
+                                        isCurrentDeviceTestDevice = notificationPrefsState.isRegisteredTestDevice,
+                                        onRegisterCurrentDeviceAsTestDevice = {
+                                            coroutineScope.launch {
+                                                val nextTestState = !notificationPrefsState.isRegisteredTestDevice
+                                                notificationPrefsRepo.setRegisteredTestDevice(nextTestState)
+                                                val instId = notificationPrefsRepo.ensureInstallationId()
+                                                val token = notificationPrefsRepo.fetchOrGetFcmToken()
+                                                viewModel.syncFcmDeviceRegistration(
+                                                    deviceId = notificationPrefsRepo.buildUserScopedDeviceId(instId, currentUserId),
+                                                    fcmToken = token,
+                                                    notificationsEnabled = notificationPrefsState.masterNotificationsEnabled,
+                                                    systemPermissionGranted = NotificationChannelHelper.isSystemNotificationPermissionGranted(context),
+                                                    promotionalOptIn = notificationPrefsState.promotionalOptIn,
+                                                    subscribedTopics = notificationPrefsState.subscribedTopics,
+                                                    isTestDevice = nextTestState,
+                                                    announceResult = true
+                                                )
+                                            }
+                                        },
+                                        onSendPushNotification = { title, message, imageUrl, category, audienceType, targetTopic, targetUserId, targetUserEmail, targetDeviceId, deepLinkRoute, targetServiceId, actionLabel, idempotencyKey ->
+                                            viewModel.sendPushNotificationAsAdmin(
+                                                title = title,
+                                                message = message,
+                                                imageUrl = imageUrl,
+                                                category = category,
+                                                audienceType = audienceType,
+                                                targetTopic = targetTopic,
+                                                targetUserId = targetUserId,
+                                                targetUserEmail = targetUserEmail,
+                                                targetDeviceId = targetDeviceId,
+                                                deepLinkRoute = deepLinkRoute,
+                                                targetServiceId = targetServiceId,
+                                                actionLabel = actionLabel,
+                                                idempotencyKey = idempotencyKey,
+                                                onSentSuccess = { campaign ->
+                                                    // Also post a local system notification if this device matches the audience & OS permission is granted
+                                                    NotificationChannelHelper.showSystemNotification(
+                                                        context = context,
+                                                        notificationId = campaign.id,
+                                                        title = campaign.title,
+                                                        message = campaign.message,
+                                                        category = campaign.category,
+                                                        deepLinkRoute = campaign.deepLinkRoute,
+                                                        targetServiceId = campaign.targetServiceId
+                                                    )
+                                                }
+                                            )
+                                        },
+                                        payments = payments,
+                                        paymentSettings = paymentSettings,
+                                        onVerifyOrUpdatePayment = viewModel::adminVerifyRejectOrRefundPayment,
+                                        onSavePaymentSettings = viewModel::savePaymentSettingsAsAdmin
                                     )
                                 }
                             }
                         }
                     }
                 }
+            }
+
+            if (showFirstLaunchNotifRationale) {
+                FirstLaunchNotificationRationaleDialog(
+                    isHindi = isHindi,
+                    onAllowClicked = {
+                        showFirstLaunchNotifRationale = false
+                        coroutineScope.launch { notificationPrefsRepo.markFirstLaunchPromptSeen() }
+                        requestOrOpenSystemNotificationSettings()
+                    },
+                    onDismissClicked = {
+                        showFirstLaunchNotifRationale = false
+                        coroutineScope.launch { notificationPrefsRepo.markFirstLaunchPromptSeen() }
+                    }
+                )
+            }
+
+            if (showNotificationsDialog) {
+                CustomerNotificationInboxDialog(
+                    isHindi = isHindi,
+                    notifications = customerNotifications,
+                    readNotificationIds = readNotificationIds,
+                    onMarkAsRead = { notifId ->
+                        coroutineScope.launch { notificationPrefsRepo.markNotificationReadLocally(notifId) }
+                        viewModel.markNotificationRead(notifId)
+                    },
+                    onMarkAllAsRead = {
+                        val allIds = customerNotifications.map { it.id }
+                        coroutineScope.launch { notificationPrefsRepo.markAllNotificationsReadLocally(allIds) }
+                        viewModel.markAllNotificationsRead()
+                    },
+                    onOpenDeepLink = { campaign ->
+                        showNotificationsDialog = false
+                        navigateToDeepLinkSafely(
+                            campaign.id,
+                            campaign.deepLinkRoute,
+                            campaign.targetServiceId
+                        )
+                    },
+                    onOpenPreferences = {
+                        showNotificationsDialog = false
+                        currentDestination = ScreenDestination.Profile
+                    },
+                    onDismiss = { showNotificationsDialog = false }
+                )
             }
 
             if (activeQuickMenuSection != null) {
@@ -1217,4 +2181,5 @@ private fun AuthenticatedPortalScreen(
         }
     }
 }
+
 

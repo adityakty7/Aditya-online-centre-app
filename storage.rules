@@ -1,0 +1,38 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Global default-deny safety net
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'adityakty77@gmail.com';
+    }
+
+    function isValidDocumentUpload() {
+      return request.resource != null &&
+             request.resource.size > 0 &&
+             request.resource.size <= 5 * 1024 * 1024 &&
+             request.resource.contentType.matches('application/pdf|image/jpeg|image/jpg|image/png');
+    }
+
+    // Private per-customer document vault: customer_documents/{userId}/{documentId}/{fileName}
+    // Never publicly readable; accessible strictly by the authenticated owner or authorized Admin.
+    match /customer_documents/{userId}/{documentId}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow create, update: if isSignedIn() &&
+                               (request.auth.uid == userId || isAdmin()) &&
+                               isValidDocumentUpload();
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+    }
+  }
+}

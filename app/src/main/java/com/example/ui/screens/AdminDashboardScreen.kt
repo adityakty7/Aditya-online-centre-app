@@ -17,6 +17,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalance
@@ -64,6 +67,7 @@ import androidx.compose.material.icons.filled.KeyboardDoubleArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Print
@@ -121,11 +125,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.CenterContactConfig
+import com.example.data.model.DefaultCatalogueSeed
 import com.example.data.model.DefaultCategorySeed
 import com.example.data.model.DocumentLibraryCatalog
 import com.example.data.model.DocumentRequirementSpec
+import com.example.data.model.FcmDeviceRegistration
+import com.example.data.model.OrderStatusType
+import com.example.data.model.PaymentRecord
+import com.example.data.model.PaymentSettingsConfig
+import com.example.data.model.PaymentStatusType
+import com.example.data.model.PushNotificationCampaign
 import com.example.data.model.ServiceCategoryItem
 import com.example.data.model.ServiceItem
 import com.example.data.model.ServiceOrder
@@ -148,11 +160,13 @@ import kotlinx.coroutines.withContext
 
 enum class AdminDashboardTab(val key: String, val labelEn: String, val labelHi: String, val icon: ImageVector) {
     OVERVIEW("overview", "Overview", "सारांश", Icons.Default.Dashboard),
+    PAYMENTS("payments", "Payments & Receipts", "भुगतान व रसीद", Icons.Default.ReceiptLong),
     SERVICES("services", "Manage Services", "सेवा प्रबंधन", Icons.Default.FolderSpecial),
     ADD_EDIT("add_edit", "Add / Edit Service", "नई सेवा जोड़ें", Icons.Default.Add),
     DISPLAY_ORDER("display_order", "Display Order", "क्रम और प्रमुख", Icons.Default.SwapVert),
     CATEGORIES("categories", "Categories", "श्रेणियाँ", Icons.Default.Category),
-    CONTACT_SOCIAL("contact_social", "Contact & Social", "संपर्क व सोशल", Icons.Default.ContactPhone)
+    CONTACT_SOCIAL("contact_social", "Contact & Social", "संपर्क व सोशल", Icons.Default.ContactPhone),
+    NOTIFICATION_CENTER("notification_center", "Notification Center", "नोटिफिकेशन सेंटर", Icons.Default.Notifications)
 }
 
 data class BuiltInIconOption(
@@ -184,7 +198,7 @@ val AdminIconLibrary: List<BuiltInIconOption> = listOf(
 )
 
 fun resolveAdminServiceIcon(iconKey: String, categoryKey: String = ""): Pair<ImageVector, Color> {
-    val cleanKey = iconKey.trim().lowercase()
+    val cleanKey = iconKey.substringBefore("|").trim().lowercase()
     val match = AdminIconLibrary.find { it.key == cleanKey }
     if (match != null) return match.icon to match.accent
     return when (categoryKey.trim().lowercase()) {
@@ -297,8 +311,16 @@ fun ServiceCoverImagePreview(
     }
 
     if (trimmed.startsWith("https://")) {
+        val context = LocalContext.current
+        val request = remember(trimmed, context) {
+            ImageRequest.Builder(context)
+                .data(trimmed)
+                .size(180)
+                .crossfade(false)
+                .build()
+        }
         AsyncImage(
-            model = trimmed,
+            model = request,
             contentDescription = contentDescription,
             placeholder = painterResource(id = R.drawable.img_cyber_hero),
             error = painterResource(id = R.drawable.img_cyber_hero),
@@ -342,7 +364,39 @@ fun AdminDashboardScreen(
         newPaymentStatus: String,
         adminNote: String,
         finalDocumentUrl: String
-    ) -> Unit
+    ) -> Unit,
+    notificationHistory: List<PushNotificationCampaign> = emptyList(),
+    registeredDevices: List<FcmDeviceRegistration> = emptyList(),
+    isSendingNotification: Boolean = false,
+    isCurrentDeviceTestDevice: Boolean = false,
+    onRegisterCurrentDeviceAsTestDevice: () -> Unit = {},
+    onSendPushNotification: (
+        title: String,
+        message: String,
+        imageUrl: String,
+        category: String,
+        audienceType: String,
+        targetTopic: String,
+        targetUserId: String,
+        targetUserEmail: String,
+        targetDeviceId: String,
+        deepLinkRoute: String,
+        targetServiceId: String,
+        actionLabel: String,
+        idempotencyKey: String
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    payments: List<PaymentRecord> = emptyList(),
+    paymentSettings: PaymentSettingsConfig = PaymentSettingsConfig(),
+    onVerifyOrUpdatePayment: (
+        paymentId: String,
+        newStatus: PaymentStatusType,
+        verificationNote: String,
+        utrOverride: String,
+        refundAmount: Int,
+        refundReason: String
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onSavePaymentSettings: (PaymentSettingsConfig) -> Unit = {},
+    onStatusMessage: (String) -> Unit = {}
 ) {
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     var editingServiceDraft by remember(initialEditingService) {
@@ -727,6 +781,37 @@ fun AdminDashboardScreen(
                         onSaveContactConfig = onSaveContactConfig
                     )
                 }
+
+                AdminDashboardTab.NOTIFICATION_CENTER -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp)
+                    ) {
+                        AdminNotificationCenterTab(
+                            isHindi = isHindi,
+                            services = services,
+                            notificationHistory = notificationHistory,
+                            registeredDevices = registeredDevices,
+                            isSending = isSendingNotification,
+                            isCurrentDeviceTestDevice = isCurrentDeviceTestDevice,
+                            onRegisterCurrentDeviceAsTestDevice = onRegisterCurrentDeviceAsTestDevice,
+                            onSendNotification = onSendPushNotification
+                        )
+                    }
+                }
+
+                AdminDashboardTab.PAYMENTS -> {
+                    AdminPaymentManagementTab(
+                        payments = payments,
+                        paymentSettings = paymentSettings,
+                        isHindi = isHindi,
+                        onVerifyOrUpdatePayment = onVerifyOrUpdatePayment,
+                        onSavePaymentSettings = onSavePaymentSettings,
+                        onStatusMessage = onStatusMessage
+                    )
+                }
             }
         }
     }
@@ -1030,11 +1115,19 @@ private fun AdminOverviewTab(
                                 color = NeonOrange
                             )
                         }
+                        val canonicalOrderStatus = OrderStatusType.fromKey(order.status)
                         Text(
-                            text = "${order.customerName} (${order.customerPhone}) • Status: ${order.status} • Pay: ${order.paymentStatus}",
+                            text = "${order.customerName} (${order.customerPhone}) • Status: ${canonicalOrderStatus.labelEn} • Pay: ${order.paymentStatus}",
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White.copy(alpha = 0.75f)
                         )
+                        if (order.lastNotificationSendStatus.isNotBlank()) {
+                            Text(
+                                text = "Push Notification: ${order.lastNotificationSendStatus} (${order.lastNotifiedStatus.ifBlank { canonicalOrderStatus.key }})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ElectricCyan
+                            )
+                        }
                         if (order.upiReference.isNotBlank()) {
                             Text(
                                 text = "UTR / Ref: ${order.upiReference}",
@@ -1671,6 +1764,7 @@ private fun AdminManageServicesTab(
 /**
  * TAB 3: FEATURE 1 — ADVANCED ADD / EDIT SERVICE FORM
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdminAdvancedAddEditServiceTab(
     initialService: ServiceItem,
@@ -1694,8 +1788,8 @@ private fun AdminAdvancedAddEditServiceTab(
     var newCategoryNameEn by remember { mutableStateOf("") }
     var newCategoryNameHi by remember { mutableStateOf("") }
 
-    var shortDescEn by remember(initialService.id) { mutableStateOf(initialService.shortDescription) }
-    var shortDescHi by remember(initialService.id) { mutableStateOf(initialService.shortDescriptionHi) }
+    var shortDescEn by remember(initialService.id) { mutableStateOf(initialService.cleanShortDescriptionEn()) }
+    var shortDescHi by remember(initialService.id) { mutableStateOf(initialService.cleanShortDescriptionHi()) }
     var fullDescEn by remember(initialService.id) { mutableStateOf(initialService.description) }
     var fullDescHi by remember(initialService.id) { mutableStateOf(initialService.descriptionHi) }
 
@@ -1705,9 +1799,13 @@ private fun AdminAdvancedAddEditServiceTab(
     var featuredOrderText by remember(initialService.id) { mutableStateOf(initialService.featuredOrder.toString()) }
     var isActive by remember(initialService.id) { mutableStateOf(initialService.active) }
     var isFeatured by remember(initialService.id) { mutableStateOf(initialService.isFeatured) }
+    var promoBadge by remember(initialService.id) { mutableStateOf(initialService.effectivePromoBadge()) }
+    var featureChipsInput by remember(initialService.id) {
+        mutableStateOf(initialService.effectiveFeatureChips().joinToString(", "))
+    }
 
     // Icon & Cover Image State
-    var selectedIconKey by remember(initialService.id) { mutableStateOf(initialService.iconKey.ifBlank { "badge" }) }
+    var selectedIconKey by remember(initialService.id) { mutableStateOf(initialService.baseIconKey()) }
     var iconSearchQuery by remember { mutableStateOf("") }
     var imageUrl by remember(initialService.id) { mutableStateOf(initialService.imageUrl) }
     var isUploadingImage by remember { mutableStateOf(false) }
@@ -2116,6 +2214,103 @@ private fun AdminAdvancedAddEditServiceTab(
                             onCheckedChange = { isFeatured = it },
                             modifier = Modifier.testTag("adv_service_featured_switch")
                         )
+                    }
+                }
+            }
+        }
+
+        // Section 1B: Promotional Badge & Feature Chips Configuration
+        item(key = "promo_badge_and_feature_chips") {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Promotional Badge Selector (Over Service Image)
+                    Text(
+                        text = if (isHindi) "प्रमोशनल बैज (Promotional Badge over Image)" else "Promotional Badge (Over Service Image)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = ElectricCyan
+                    )
+                    Text(
+                        text = if (isHindi) "केवल चुने जाने पर ही सेवा इमेज के ऊपर बैज दिखेगा" else "Shown over the service image only when configured",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.65f)
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DefaultCatalogueSeed.presetPromoBadgeOptions.forEach { badgeOption ->
+                            val labelText = if (badgeOption.isBlank()) {
+                                if (isHindi) "कोई बैज नहीं (None)" else "None"
+                            } else {
+                                badgeOption
+                            }
+                            val tagSuffix = if (badgeOption.isBlank()) "none" else badgeOption.lowercase().replace(" ", "_")
+                            FilterChip(
+                                selected = promoBadge.equals(badgeOption, ignoreCase = true),
+                                onClick = { promoBadge = badgeOption },
+                                label = { Text(labelText) },
+                                modifier = Modifier.testTag("adv_promo_badge_$tagSuffix")
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+                    // Feature Chips Configuration (Up to 3 compact chips)
+                    Text(
+                        text = if (isHindi) "फीचर चिप्स (अधिकतम 3 - कोमा से अलग करें)" else "Feature Chips (Up to 3, comma-separated)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = ElectricCyan
+                    )
+                    OutlinedTextField(
+                        value = featureChipsInput,
+                        onValueChange = { featureChipsInput = it },
+                        label = {
+                            Text(
+                                if (isHindi) "जैसे: ATS Friendly, Professional Design, Editable PDF"
+                                else "e.g., ATS Friendly, Professional Design, Editable PDF"
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("adv_service_feature_chips_input")
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val currentChips = featureChipsInput.split(",")
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                        DefaultCatalogueSeed.presetFeatureChipOptions.forEach { presetChip ->
+                            val isSelected = currentChips.any { it.equals(presetChip, ignoreCase = true) }
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    val updated = if (isSelected) {
+                                        currentChips.filterNot { it.equals(presetChip, ignoreCase = true) }
+                                    } else {
+                                        (currentChips + presetChip).distinct().take(3)
+                                    }
+                                    featureChipsInput = updated.joinToString(", ")
+                                },
+                                label = { Text(presetChip, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
                     }
                 }
             }
@@ -2695,6 +2890,11 @@ private fun AdminAdvancedAddEditServiceTab(
                                     val cleanFullHi = fullDescHi.trim().ifBlank { cleanFullEn }
                                     val cleanShortEn = shortDescEn.trim().ifBlank { cleanFullEn.take(140) }
                                     val cleanShortHi = shortDescHi.trim().ifBlank { cleanFullHi.take(140) }
+                                    val parsedFeatureChips = featureChipsInput.split(",")
+                                        .map { it.trim() }
+                                        .filter { it.isNotEmpty() }
+                                        .distinct()
+                                        .take(3)
 
                                     onSaveService(
                                         initialService.copy(
@@ -2709,7 +2909,9 @@ private fun AdminAdvancedAddEditServiceTab(
                                             turnaroundTime = turnaroundTime.trim().ifBlank { "2 Hours" },
                                             requirements = encodedDocs,
                                             imageUrl = imageUrl.trim(),
-                                            iconKey = selectedIconKey,
+                                            iconKey = selectedIconKey.substringBefore("|").trim().ifBlank { "badge" },
+                                            promoBadge = promoBadge.trim().ifBlank { "none" },
+                                            featureChips = parsedFeatureChips.ifEmpty { listOf("none") },
                                             active = isActive,
                                             isFeatured = isFeatured,
                                             featuredOrder = parsedFeaturedOrder,

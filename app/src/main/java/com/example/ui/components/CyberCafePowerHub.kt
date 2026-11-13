@@ -294,8 +294,7 @@ fun LiveShopNoticeTickerCard(
                 AnimatedContent(
                     targetState = defaultNotices[activeNoticeIndex % defaultNotices.size],
                     transitionSpec = {
-                        (fadeIn(tween(260)) + expandVertically(tween(260)))
-                            .togetherWith(fadeOut(tween(200)) + shrinkVertically(tween(200)))
+                        fadeIn(tween(220)).togetherWith(fadeOut(tween(180)))
                     },
                     label = "live_notice_ticker",
                     modifier = Modifier.weight(1f)
@@ -305,6 +304,7 @@ fun LiveShopNoticeTickerCard(
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
+                        minLines = 2,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )

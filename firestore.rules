@@ -136,7 +136,10 @@ service cloud.firestore {
                'orderNumber', 'userId', 'customerUid', 'customerName', 'customerPhone', 'customerEmail',
                'sourceChannel', 'serviceId', 'serviceTitleSnapshot', 'priceSnapshot',
                'applicantDetailsSummary', 'documentLinks', 'upiReference', 'paymentStatus',
-               'status', 'adminNotes', 'deliveryFileUrl', 'createdAt', 'updatedAt'
+               'status', 'adminNotes', 'rejectionOrCancelReason', 'deliveryFileUrl',
+               'statusHistorySpec', 'lastNotifiedStatus', 'lastNotificationEventId',
+               'lastNotificationSendStatus', 'lastNotificationSummary', 'lastNotificationAt',
+               'createdAt', 'updatedAt'
              ]) &&
              data.orderNumber is string && data.orderNumber.size() >= 5 && data.orderNumber.size() <= 40 &&
              data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
@@ -152,10 +155,26 @@ service cloud.firestore {
              data.documentLinks is list && data.documentLinks.size() <= 10 &&
              (data.documentLinks.size() == 0 || (data.documentLinks[0] is string && data.documentLinks[0].size() <= 500)) &&
              data.upiReference is string && data.upiReference.size() <= 50 &&
-             data.paymentStatus is string && data.paymentStatus in ['unpaid', 'pending_verification', 'verified', 'rejected'] &&
-             data.status is string && data.status in ['pending', 'processing', 'action_required', 'completed', 'cancelled'] &&
+             data.paymentStatus is string && data.paymentStatus in [
+               'unpaid', 'initiated', 'pending_verification', 'verified', 'paid',
+               'failed', 'expired', 'refunded', 'partially_refunded', 'rejected'
+             ] &&
+             data.status is string && data.status in [
+               'pending', 'order_received', 'accepted', 'processing', 'in_progress',
+               'action_required', 'document_required', 'on_hold', 'completed', 'rejected', 'cancelled'
+             ] &&
              data.adminNotes is string && data.adminNotes.size() <= 1000 &&
+             (!('rejectionOrCancelReason' in data) || (data.rejectionOrCancelReason is string && data.rejectionOrCancelReason.size() <= 1000)) &&
              data.deliveryFileUrl is string && data.deliveryFileUrl.size() <= 500 &&
+             (!('statusHistorySpec' in data) || (
+               data.statusHistorySpec is list && data.statusHistorySpec.size() <= 50 &&
+               (data.statusHistorySpec.size() == 0 || (data.statusHistorySpec[0] is string && data.statusHistorySpec[0].size() <= 600))
+             )) &&
+             (!('lastNotifiedStatus' in data) || (data.lastNotifiedStatus is string && data.lastNotifiedStatus.size() <= 64)) &&
+             (!('lastNotificationEventId' in data) || (data.lastNotificationEventId is string && data.lastNotificationEventId.size() <= 128)) &&
+             (!('lastNotificationSendStatus' in data) || (data.lastNotificationSendStatus is string && data.lastNotificationSendStatus.size() <= 64)) &&
+             (!('lastNotificationSummary' in data) || (data.lastNotificationSummary is string && data.lastNotificationSummary.size() <= 1000)) &&
+             (!('lastNotificationAt' in data) || (data.lastNotificationAt == null || data.lastNotificationAt is timestamp)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -174,6 +193,239 @@ service cloud.firestore {
              data.phone is string && data.phone.size() <= 15 &&
              data.address is string && data.address.size() <= 300 &&
              data.preferredLanguage is string && data.preferredLanguage in ['en', 'hi'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // 6. Validation Blueprint: FcmDeviceRegistration
+    function isValidFcmDevice(data) {
+      return data.keys().hasAll([
+               'deviceId', 'userId', 'userEmail', 'userName', 'fcmToken', 'platform',
+               'appVersion', 'notificationsEnabled', 'systemPermissionGranted',
+               'promotionalOptIn', 'subscribedTopics', 'isTestDevice',
+               'lastTokenRefreshAt', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'deviceId', 'userId', 'userEmail', 'userName', 'fcmToken', 'platform',
+               'appVersion', 'notificationsEnabled', 'systemPermissionGranted',
+               'promotionalOptIn', 'subscribedTopics', 'isTestDevice',
+               'lastTokenRefreshAt', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.deviceId) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userEmail is string && data.userEmail.size() <= 150 &&
+             data.userName is string && data.userName.size() <= 100 &&
+             data.fcmToken is string && data.fcmToken.size() >= 10 && data.fcmToken.size() <= 4096 &&
+             data.platform is string && data.platform in ['android', 'web'] &&
+             data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 40 &&
+             data.notificationsEnabled is bool &&
+             data.systemPermissionGranted is bool &&
+             data.promotionalOptIn is bool &&
+             data.subscribedTopics is list && data.subscribedTopics.size() <= 15 &&
+             (data.subscribedTopics.size() == 0 || (data.subscribedTopics[0] is string && data.subscribedTopics[0].size() <= 64)) &&
+             data.isTestDevice is bool &&
+             data.lastTokenRefreshAt is timestamp && data.lastTokenRefreshAt <= request.time &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // 7. Validation Blueprint: PushNotificationCampaign
+    function isValidNotificationCampaign(data) {
+      return data.keys().hasAll([
+               'tenantId', 'title', 'message', 'imageUrl', 'category', 'audienceType',
+               'targetTopic', 'targetUserId', 'targetUserEmail', 'targetDeviceId',
+               'deepLinkRoute', 'targetServiceId', 'actionLabel',
+               'createdByUid', 'createdByEmail', 'sendStatus',
+               'attemptedCount', 'acceptedFcmCount', 'failedTokenCount',
+               'deliverySummary', 'idempotencyKey', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'tenantId', 'title', 'message', 'imageUrl', 'category', 'audienceType',
+               'targetTopic', 'targetUserId', 'targetUserEmail', 'targetDeviceId',
+               'deepLinkRoute', 'targetServiceId', 'actionLabel',
+               'createdByUid', 'createdByEmail', 'sendStatus',
+               'attemptedCount', 'acceptedFcmCount', 'failedTokenCount',
+               'deliverySummary', 'idempotencyKey', 'createdAt', 'updatedAt'
+             ]) &&
+             data.tenantId is string && data.tenantId == 'aditya_online_center' &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             data.message is string && data.message.size() >= 2 && data.message.size() <= 2000 &&
+             data.imageUrl is string && data.imageUrl.size() <= 2000 &&
+             data.category is string && data.category in [
+               'general_announcements', 'gov_jobs', 'scholarships',
+               'education', 'new_services', 'offers_updates'
+             ] &&
+             data.audienceType is string && data.audienceType in ['all', 'topic', 'user', 'test_device'] &&
+             data.targetTopic is string && data.targetTopic.size() <= 80 &&
+             data.targetUserId is string && data.targetUserId.size() <= 128 &&
+             data.targetUserEmail is string && data.targetUserEmail.size() <= 150 &&
+             data.targetDeviceId is string && data.targetDeviceId.size() <= 128 &&
+             data.deepLinkRoute is string && data.deepLinkRoute.size() >= 1 && data.deepLinkRoute.size() <= 200 &&
+             data.targetServiceId is string && data.targetServiceId.size() <= 128 &&
+             data.actionLabel is string && data.actionLabel.size() <= 60 &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             data.createdByEmail is string && data.createdByEmail.size() <= 150 &&
+             data.sendStatus is string && data.sendStatus in ['QUEUED', 'SENT', 'PARTIAL', 'FAILED', 'IN_APP_DELIVERED'] &&
+             data.attemptedCount is int && data.attemptedCount >= 0 && data.attemptedCount <= 1000000 &&
+             data.acceptedFcmCount is int && data.acceptedFcmCount >= 0 && data.acceptedFcmCount <= 1000000 &&
+             data.failedTokenCount is int && data.failedTokenCount >= 0 && data.failedTokenCount <= 1000000 &&
+             data.deliverySummary is string && data.deliverySummary.size() <= 1000 &&
+             data.idempotencyKey is string && data.idempotencyKey.size() >= 4 && data.idempotencyKey.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // 8. Validation Blueprint: UserNotificationReadReceipt
+    function isValidNotificationReadReceipt(data) {
+      return data.keys().hasAll(['userId', 'notificationId', 'read', 'readAt']) &&
+             data.keys().hasOnly(['userId', 'notificationId', 'read', 'readAt']) &&
+             data.userId is string && data.userId == request.auth.uid &&
+             isValidId(data.notificationId) &&
+             data.read is bool &&
+             data.readAt is timestamp && data.readAt <= request.time;
+    }
+
+    // 9. Validation Blueprint: CustomerDocument
+    function isValidCustomerDocument(data) {
+      return data.keys().hasAll([
+               'documentId', 'tenantId', 'userId', 'customerName', 'documentTypeKey',
+               'documentName', 'categoryKey', 'categoryLabel', 'fileName', 'mimeType',
+               'fileSizeBytes', 'storagePath', 'localFilePath', 'expiryDate',
+               'saveForFutureOrders', 'verificationStatus', 'adminRemarks',
+               'attachedOrderIds', 'attachedOrderNumbers', 'version', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'documentId', 'tenantId', 'userId', 'customerName', 'documentTypeKey',
+               'documentName', 'categoryKey', 'categoryLabel', 'fileName', 'mimeType',
+               'fileSizeBytes', 'storagePath', 'localFilePath', 'expiryDate',
+               'saveForFutureOrders', 'verificationStatus', 'adminRemarks',
+               'attachedOrderIds', 'attachedOrderNumbers', 'version', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.documentId) &&
+             data.tenantId is string && data.tenantId == 'aditya_online_center' &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.customerName is string && data.customerName.size() <= 120 &&
+             data.documentTypeKey is string && data.documentTypeKey in [
+               'aadhaar_card', 'pan_card', 'voter_id', 'passport', 'marksheet',
+               'caste_certificate', 'income_certificate', 'residence_certificate', 'photo', 'other'
+             ] &&
+             data.documentName is string && data.documentName.size() >= 2 && data.documentName.size() <= 120 &&
+             data.categoryKey is string && data.categoryKey in [
+               'identity', 'education', 'address', 'government', 'other'
+             ] &&
+             data.categoryLabel is string && data.categoryLabel.size() >= 2 && data.categoryLabel.size() <= 80 &&
+             data.fileName is string && data.fileName.size() >= 3 && data.fileName.size() <= 180 &&
+             data.mimeType is string && data.mimeType in [
+               'application/pdf', 'image/jpeg', 'image/jpg', 'image/png'
+             ] &&
+             data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 5242880 &&
+             data.storagePath is string && data.storagePath.size() >= 5 && data.storagePath.size() <= 400 &&
+             data.localFilePath is string && data.localFilePath.size() <= 500 &&
+             data.expiryDate is string && data.expiryDate.size() <= 40 &&
+             data.saveForFutureOrders is bool &&
+             data.verificationStatus is string && data.verificationStatus in ['pending', 'verified', 'rejected'] &&
+             data.adminRemarks is string && data.adminRemarks.size() <= 500 &&
+             data.attachedOrderIds is list && data.attachedOrderIds.size() <= 25 &&
+             (data.attachedOrderIds.size() == 0 || (data.attachedOrderIds[0] is string && data.attachedOrderIds[0].size() <= 128)) &&
+             data.attachedOrderNumbers is list && data.attachedOrderNumbers.size() <= 25 &&
+             (data.attachedOrderNumbers.size() == 0 || (data.attachedOrderNumbers[0] is string && data.attachedOrderNumbers[0].size() <= 60)) &&
+             data.version is int && data.version >= 1 && data.version <= 1000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // 10. Validation Blueprint: PaymentSettingsConfig
+    function isValidPaymentSettings(data) {
+      return data.keys().hasAll([
+               'tenantId', 'upiId', 'payeeDisplayName', 'merchantCode',
+               'qrEnabled', 'upiIntentEnabled', 'manualUpiEnabled',
+               'defaultGovernmentFeeNoteEn', 'defaultGovernmentFeeNoteHi',
+               'paymentInstructionsEn', 'paymentInstructionsHi',
+               'receiptPrefix', 'receiptFooterEn', 'receiptFooterHi', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'tenantId', 'upiId', 'payeeDisplayName', 'merchantCode',
+               'qrEnabled', 'upiIntentEnabled', 'manualUpiEnabled',
+               'defaultGovernmentFeeNoteEn', 'defaultGovernmentFeeNoteHi',
+               'paymentInstructionsEn', 'paymentInstructionsHi',
+               'receiptPrefix', 'receiptFooterEn', 'receiptFooterHi', 'createdAt', 'updatedAt'
+             ]) &&
+             data.tenantId is string && data.tenantId == 'aditya_online_center' &&
+             data.upiId is string && data.upiId.size() >= 5 && data.upiId.size() <= 120 &&
+             data.upiId.matches('^[a-zA-Z0-9._\\-]+@[a-zA-Z0-9._\\-]+$') &&
+             data.payeeDisplayName is string && data.payeeDisplayName.size() >= 2 && data.payeeDisplayName.size() <= 100 &&
+             data.merchantCode is string && data.merchantCode.size() <= 20 &&
+             data.qrEnabled is bool &&
+             data.upiIntentEnabled is bool &&
+             data.manualUpiEnabled is bool &&
+             data.defaultGovernmentFeeNoteEn is string && data.defaultGovernmentFeeNoteEn.size() <= 300 &&
+             data.defaultGovernmentFeeNoteHi is string && data.defaultGovernmentFeeNoteHi.size() <= 400 &&
+             data.paymentInstructionsEn is string && data.paymentInstructionsEn.size() <= 500 &&
+             data.paymentInstructionsHi is string && data.paymentInstructionsHi.size() <= 600 &&
+             data.receiptPrefix is string && data.receiptPrefix.size() >= 2 && data.receiptPrefix.size() <= 20 &&
+             data.receiptFooterEn is string && data.receiptFooterEn.size() <= 300 &&
+             data.receiptFooterHi is string && data.receiptFooterHi.size() <= 400 &&
+             (!('createdAt' in data) || (data.createdAt == null || (data.createdAt is timestamp && data.createdAt <= request.time))) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // 11. Validation Blueprint: PaymentRecord
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll([
+               'paymentId', 'tenantId', 'orderId', 'orderNumber', 'receiptNumber',
+               'userId', 'serviceId', 'finalPayableAmount', 'paymentMethod',
+               'paymentStatus', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'paymentId', 'tenantId', 'orderId', 'orderNumber', 'receiptNumber',
+               'userId', 'customerName', 'customerPhone', 'customerEmail',
+               'serviceId', 'serviceTitle', 'serviceCategory',
+               'serviceCharge', 'governmentFee', 'governmentFeeNote',
+               'additionalCharges', 'taxAmount', 'discountAmount', 'couponCode',
+               'finalPayableAmount', 'paymentMethod', 'upiIdUsed',
+               'transactionReference', 'paymentTimestampText', 'screenshotPath',
+               'paymentStatus', 'orderStatusSnapshot', 'verificationNote',
+               'verifiedByUid', 'verifiedByEmail', 'verifiedAt',
+               'refundAmount', 'refundReason', 'idempotencyKey',
+               'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.paymentId) &&
+             data.tenantId == 'aditya_online_center' &&
+             isValidId(data.orderId) &&
+             data.orderNumber is string && data.orderNumber.size() >= 5 && data.orderNumber.size() <= 40 &&
+             data.receiptNumber is string && data.receiptNumber.size() >= 5 && data.receiptNumber.size() <= 40 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+             data.customerPhone is string && data.customerPhone.size() <= 15 &&
+             data.customerEmail is string && data.customerEmail.size() <= 150 &&
+             isValidId(data.serviceId) &&
+             data.serviceTitle is string && data.serviceTitle.size() >= 2 && data.serviceTitle.size() <= 150 &&
+             data.serviceCategory is string && data.serviceCategory.size() <= 64 &&
+             data.serviceCharge is int && data.serviceCharge >= 0 && data.serviceCharge <= 100000 &&
+             data.governmentFee is int && data.governmentFee >= 0 && data.governmentFee <= 100000 &&
+             data.governmentFeeNote is string && data.governmentFeeNote.size() <= 120 &&
+             data.additionalCharges is int && data.additionalCharges >= 0 && data.additionalCharges <= 100000 &&
+             data.taxAmount is int && data.taxAmount >= 0 && data.taxAmount <= 100000 &&
+             data.discountAmount is int && data.discountAmount >= 0 && data.discountAmount <= 100000 &&
+             data.couponCode is string && data.couponCode.size() <= 40 &&
+             data.finalPayableAmount is int && data.finalPayableAmount >= 0 && data.finalPayableAmount <= 200000 &&
+             data.finalPayableAmount == (data.serviceCharge + data.governmentFee + data.additionalCharges + data.taxAmount - data.discountAmount) &&
+             data.paymentMethod in ['upi_qr', 'upi_intent', 'manual_upi'] &&
+             data.upiIdUsed is string && data.upiIdUsed.size() >= 3 && data.upiIdUsed.size() <= 120 &&
+             data.transactionReference is string && data.transactionReference.size() <= 64 &&
+             data.paymentTimestampText is string && data.paymentTimestampText.size() <= 80 &&
+             data.screenshotPath is string && data.screenshotPath.size() <= 500 &&
+             data.paymentStatus in [
+               'initiated', 'pending_verification', 'paid', 'failed', 'expired', 'refunded', 'partially_refunded'
+             ] &&
+             data.orderStatusSnapshot is string && data.orderStatusSnapshot.size() <= 64 &&
+             data.verificationNote is string && data.verificationNote.size() <= 500 &&
+             data.verifiedByUid is string && data.verifiedByUid.size() <= 128 &&
+             data.verifiedByEmail is string && data.verifiedByEmail.size() <= 150 &&
+             (!('verifiedAt' in data) || data.verifiedAt == null || data.verifiedAt is timestamp) &&
+             data.refundAmount is int && data.refundAmount >= 0 && data.refundAmount <= data.finalPayableAmount &&
+             data.refundReason is string && data.refundReason.size() <= 500 &&
+             data.idempotencyKey is string && data.idempotencyKey.size() >= 4 && data.idempotencyKey.size() <= 128 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -230,7 +482,7 @@ service cloud.firestore {
 
       allow create, update: if isSignedIn() &&
                                isValidId(settingId) &&
-                               isValidBusinessSettings(incoming()) &&
+                               (isValidBusinessSettings(incoming()) || isValidPaymentSettings(incoming())) &&
                                isAdmin();
 
       allow delete: if false;
@@ -246,8 +498,8 @@ service cloud.firestore {
                        isValidServiceOrder(incoming()) &&
                        incoming().userId == request.auth.uid &&
                        incoming().customerUid == request.auth.uid &&
-                       incoming().status == 'pending' &&
-                       incoming().paymentStatus in ['unpaid', 'pending_verification'] &&
+                       incoming().status in ['pending', 'order_received'] &&
+                       incoming().paymentStatus in ['unpaid', 'initiated', 'pending_verification'] &&
                        incoming().adminNotes == '' &&
                        incoming().deliveryFileUrl == '' &&
                        exists(/databases/$(database)/documents/services/$(incoming().serviceId)) &&
@@ -267,22 +519,77 @@ service cloud.firestore {
                        incoming().priceSnapshot == existing().priceSnapshot &&
                        incoming().sourceChannel == existing().sourceChannel &&
                        incoming().createdAt == existing().createdAt && (
-                         // Action 1: Admin order management & payment verification
+                         // Action 1: Admin order management, status updates, history & notification audit tracking
                          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-                           'status', 'paymentStatus', 'adminNotes', 'deliveryFileUrl', 'updatedAt'
+                           'status', 'paymentStatus', 'upiReference', 'adminNotes', 'rejectionOrCancelReason',
+                           'deliveryFileUrl', 'statusHistorySpec', 'lastNotifiedStatus',
+                           'lastNotificationEventId', 'lastNotificationSendStatus',
+                           'lastNotificationSummary', 'lastNotificationAt', 'updatedAt'
                          ])) ||
                          // Action 2: Customer submits/updates UPI reference on non-terminal order
                          (existing().userId == request.auth.uid &&
-                          existing().status in ['pending', 'action_required'] &&
+                          existing().status in ['pending', 'order_received', 'accepted', 'action_required', 'document_required', 'on_hold'] &&
                           incoming().status == existing().status &&
                           incoming().upiReference.size() >= 6 &&
                           incoming().paymentStatus == 'pending_verification' &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['upiReference', 'paymentStatus', 'updatedAt'])) ||
                          // Action 3: Customer cancels their own pending order
                          (existing().userId == request.auth.uid &&
-                          existing().status == 'pending' &&
+                          existing().status in ['pending', 'order_received'] &&
                           incoming().status == 'cancelled' &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         // Action 4: Customer attaches or replaces required documents on a non-terminal order
+                         (existing().userId == request.auth.uid &&
+                          existing().status in ['pending', 'order_received', 'accepted', 'action_required', 'document_required', 'on_hold'] &&
+                          incoming().status == existing().status &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['documentLinks', 'updatedAt']))
+                       );
+
+      allow delete: if false;
+    }
+
+    // Collection: /payments/{paymentId}
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       incoming().paymentId == paymentId &&
+                       isValidPaymentRecord(incoming()) && (
+                         (incoming().userId == request.auth.uid &&
+                          incoming().paymentStatus in ['initiated', 'pending_verification'] &&
+                          incoming().verifiedByUid == '' &&
+                          incoming().verifiedByEmail == '' &&
+                          incoming().verificationNote == '' &&
+                          incoming().refundAmount == 0 &&
+                          incoming().refundReason == '') ||
+                         isAdmin()
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       isValidPaymentRecord(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().finalPayableAmount == existing().finalPayableAmount &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Customer submits manual UPI payment claim (UTR / screenshot) -> strictly pending_verification
+                         (existing().userId == request.auth.uid &&
+                          existing().paymentStatus in ['initiated', 'pending_verification', 'failed'] &&
+                          incoming().paymentStatus == 'pending_verification' &&
+                          incoming().transactionReference.size() >= 6 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'paymentMethod', 'upiIdUsed', 'transactionReference',
+                            'paymentTimestampText', 'screenshotPath', 'paymentStatus', 'updatedAt'
+                          ])) ||
+                         // Action 2: Authorized Admin verifies payment (paid/failed/expired) or records refund
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'paymentMethod', 'transactionReference', 'paymentTimestampText',
+                            'screenshotPath', 'paymentStatus', 'orderStatusSnapshot',
+                            'verificationNote', 'verifiedByUid', 'verifiedByEmail', 'verifiedAt',
+                            'refundAmount', 'refundReason', 'updatedAt'
+                          ]))
                        );
 
       allow delete: if false;
@@ -309,6 +616,128 @@ service cloud.firestore {
                        ]);
 
       allow delete: if false;
+
+      // Subcollection: /users/{userId}/notification_reads/{notificationId}
+      match /notification_reads/{notificationId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+
+        allow create, update: if isSignedIn() &&
+                                 isValidId(userId) &&
+                                 isValidId(notificationId) &&
+                                 request.auth.uid == userId &&
+                                 incoming().userId == userId &&
+                                 incoming().notificationId == notificationId &&
+                                 isValidNotificationReadReceipt(incoming());
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(notificationId) && request.auth.uid == userId;
+      }
+    }
+
+    // Collection: /fcm_devices/{deviceId}
+    match /fcm_devices/{deviceId} {
+      allow get: if isSignedIn() && isValidId(deviceId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(deviceId) &&
+                       incoming().deviceId == deviceId &&
+                       incoming().userId == request.auth.uid &&
+                       (!incoming().isTestDevice || isAdmin()) &&
+                       isValidFcmDevice(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(deviceId) &&
+                       isValidFcmDevice(incoming()) &&
+                       incoming().deviceId == existing().deviceId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().userId == request.auth.uid &&
+                          incoming().userId == request.auth.uid &&
+                          (!incoming().isTestDevice || isAdmin())) ||
+                         isAdmin()
+                       );
+
+      allow delete: if isSignedIn() && isValidId(deviceId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Collection: /notifications/{notificationId}
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+                   isAdmin() ||
+                   (existing().tenantId == 'aditya_online_center' && (
+                     existing().audienceType in ['all', 'topic'] ||
+                     (existing().audienceType == 'user' && existing().targetUserId == request.auth.uid) ||
+                     (existing().audienceType == 'test_device' && existing().createdByUid == request.auth.uid)
+                   ))
+                 );
+
+      allow list: if isSignedIn() && (
+                    isAdmin() ||
+                    (existing().tenantId == 'aditya_online_center' && (
+                      existing().audienceType in ['all', 'topic'] ||
+                      (existing().audienceType == 'user' && existing().targetUserId == request.auth.uid) ||
+                      (existing().audienceType == 'test_device' && existing().createdByUid == request.auth.uid)
+                    ))
+                  );
+
+      allow create: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       isAdmin() &&
+                       incoming().createdByUid == request.auth.uid &&
+                       isValidNotificationCampaign(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       isAdmin() &&
+                       isValidNotificationCampaign(incoming()) &&
+                       incoming().tenantId == existing().tenantId &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt;
+
+      allow delete: if isSignedIn() && isValidId(notificationId) && isAdmin();
+    }
+
+    // Collection: /documents/{documentId}
+    match /documents/{documentId} {
+      allow get: if isSignedIn() && isValidId(documentId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(documentId) &&
+                       incoming().documentId == documentId &&
+                       incoming().userId == request.auth.uid &&
+                       (incoming().verificationStatus == 'pending' || isAdmin()) &&
+                       isValidCustomerDocument(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(documentId) &&
+                       isValidCustomerDocument(incoming()) &&
+                       incoming().documentId == existing().documentId &&
+                       incoming().tenantId == existing().tenantId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Customer updates document metadata, replaces file, or attaches order IDs
+                         (existing().userId == request.auth.uid &&
+                          (incoming().verificationStatus == 'pending' ||
+                           (incoming().verificationStatus == existing().verificationStatus &&
+                            incoming().fileName == existing().fileName &&
+                            incoming().fileSizeBytes == existing().fileSizeBytes &&
+                            incoming().storagePath == existing().storagePath)) &&
+                          incoming().adminRemarks == existing().adminRemarks &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'customerName', 'documentTypeKey', 'documentName', 'categoryKey',
+                            'categoryLabel', 'fileName', 'mimeType', 'fileSizeBytes', 'storagePath',
+                            'localFilePath', 'expiryDate', 'saveForFutureOrders', 'verificationStatus',
+                            'attachedOrderIds', 'attachedOrderNumbers', 'version', 'updatedAt'
+                          ])) ||
+                         // Action 2: Admin verifies/rejects document or updates admin remarks
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'verificationStatus', 'adminRemarks', 'attachedOrderIds',
+                            'attachedOrderNumbers', 'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(documentId) && (existing().userId == request.auth.uid || isAdmin());
     }
 
     // Collection: /admins/{adminId}

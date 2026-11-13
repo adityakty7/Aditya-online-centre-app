@@ -30,17 +30,25 @@ data class ServiceItem(
     val featuredOrder: Long = 999L,
     val sortOrder: Long = 100L,
     val isArchived: Boolean = false,
+    val promoBadge: String = "",
+    val featureChips: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun localizedTitle(isHindi: Boolean): String =
         if (isHindi && titleHi.isNotBlank()) titleHi else title
 
+    fun cleanShortDescriptionEn(): String =
+        shortDescription.substringBefore("||chips:").trim()
+
+    fun cleanShortDescriptionHi(): String =
+        shortDescriptionHi.substringBefore("||chips:").trim()
+
     fun localizedShortDescription(isHindi: Boolean): String {
-        val candidate = if (isHindi && shortDescriptionHi.isNotBlank()) {
-            shortDescriptionHi
-        } else if (shortDescription.isNotBlank()) {
-            shortDescription
+        val candidate = if (isHindi && cleanShortDescriptionHi().isNotBlank()) {
+            cleanShortDescriptionHi()
+        } else if (cleanShortDescriptionEn().isNotBlank()) {
+            cleanShortDescriptionEn()
         } else {
             ""
         }
@@ -49,6 +57,52 @@ data class ServiceItem(
 
     fun localizedDescription(isHindi: Boolean): String =
         if (isHindi && descriptionHi.isNotBlank()) descriptionHi else description
+
+    fun baseIconKey(): String =
+        iconKey.substringBefore("|").trim().ifBlank { "description" }
+
+    fun effectivePromoBadge(): String {
+        val explicit = promoBadge.trim().ifBlank {
+            iconKey.substringAfter("|", "").trim()
+        }
+        if (explicit.equals("none", ignoreCase = true)) return ""
+        if (explicit.isNotBlank()) return explicit
+        return if (isFeatured) "Popular" else ""
+    }
+
+    fun localizedPromoBadge(isHindi: Boolean): String {
+        val badge = effectivePromoBadge()
+        if (badge.isBlank() || !isHindi) return badge
+        return when (badge.lowercase()) {
+            "popular" -> "लोकप्रिय"
+            "recommended" -> "अनुशंसित"
+            "fast service" -> "त्वरित सेवा"
+            "featured" -> "प्रमुख"
+            else -> badge
+        }
+    }
+
+    fun effectiveFeatureChips(): List<String> {
+        if (featureChips.isNotEmpty()) {
+            if (featureChips.size == 1 && featureChips.first().equals("none", ignoreCase = true)) {
+                return emptyList()
+            }
+            return featureChips.map { it.trim() }.filter { it.isNotBlank() }.take(3)
+        }
+        if (shortDescription.contains("||chips:")) {
+            val rawCsv = shortDescription.substringAfter("||chips:", "").trim()
+            if (rawCsv.equals("none", ignoreCase = true) || rawCsv.isBlank()) {
+                return emptyList()
+            }
+            return rawCsv.split(",")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .take(3)
+        }
+        return DefaultCatalogueSeed.defaultChipsForServiceId(id)
+    }
+
+    fun requiredDocumentsCount(): Int = requirements.size
 }
 
 @IgnoreExtraProperties
@@ -207,10 +261,193 @@ data class ServiceOrder(
     val paymentStatus: String = "unpaid",
     val status: String = "pending",
     val adminNotes: String = "",
+    val rejectionOrCancelReason: String = "",
     val deliveryFileUrl: String = "",
+    val statusHistorySpec: List<String> = emptyList(),
+    val lastNotifiedStatus: String = "",
+    val lastNotificationEventId: String = "",
+    val lastNotificationSendStatus: String = "",
+    val lastNotificationSummary: String = "",
+    val lastNotificationAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun parsedStatusHistory(): List<OrderStatusHistoryEntry> {
+        val parsed = statusHistorySpec.mapNotNull { OrderStatusHistoryEntry.deserialize(it) }
+        if (parsed.isNotEmpty()) return parsed.sortedByDescending { it.timestampEpochMs }
+        val fallbackEpoch = (updatedAt?.toDate()?.time ?: createdAt?.toDate()?.time ?: 0L)
+        return listOf(
+            OrderStatusHistoryEntry(
+                statusKey = OrderStatusType.fromKey(status).key,
+                timestampEpochMs = fallbackEpoch,
+                note = adminNotes,
+                reason = rejectionOrCancelReason,
+                notificationEventId = lastNotificationEventId,
+                notificationStatus = lastNotificationSendStatus
+            )
+        )
+    }
+}
+
+enum class OrderStatusType(
+    val key: String,
+    val labelEn: String,
+    val labelHi: String,
+    val defaultHeadlineEn: String,
+    val defaultHeadlineHi: String,
+    val requiresReason: Boolean = false
+) {
+    ORDER_RECEIVED(
+        key = "order_received",
+        labelEn = "Order Received",
+        labelHi = "ऑर्डर प्राप्त हुआ (Order Received)",
+        defaultHeadlineEn = "We have received your order and it is queued for review.",
+        defaultHeadlineHi = "आपका ऑर्डर प्राप्त हो गया है और समीक्षा के लिए कतार में है।"
+    ),
+    ACCEPTED(
+        key = "accepted",
+        labelEn = "Accepted",
+        labelHi = "स्वीकृत (Accepted)",
+        defaultHeadlineEn = "Good news! Your order has been accepted.",
+        defaultHeadlineHi = "खुशखबरी! आपका ऑर्डर स्वीकार कर लिया गया है।"
+    ),
+    PROCESSING(
+        key = "processing",
+        labelEn = "Processing",
+        labelHi = "प्रोसेसिंग में (Processing)",
+        defaultHeadlineEn = "Your order is now being processed.",
+        defaultHeadlineHi = "आपके ऑर्डर पर अब कार्य किया जा रहा है।"
+    ),
+    DOCUMENT_REQUIRED(
+        key = "document_required",
+        labelEn = "Document Required",
+        labelHi = "दस्तावेज़ आवश्यक (Document Required)",
+        defaultHeadlineEn = "Additional documents are required for your order.",
+        defaultHeadlineHi = "आपके ऑर्डर के लिए अतिरिक्त दस्तावेज़ों की आवश्यकता है।"
+    ),
+    ON_HOLD(
+        key = "on_hold",
+        labelEn = "On Hold",
+        labelHi = "होल्ड पर (On Hold)",
+        defaultHeadlineEn = "Your order is currently on hold. Please check the update note.",
+        defaultHeadlineHi = "आपका ऑर्डर अभी होल्ड पर है। कृपया अपडेट नोट देखें।"
+    ),
+    COMPLETED(
+        key = "completed",
+        labelEn = "Completed",
+        labelHi = "पूर्ण (Completed)",
+        defaultHeadlineEn = "Your order has been completed successfully.",
+        defaultHeadlineHi = "आपका ऑर्डर सफलतापूर्वक पूर्ण हो गया है।"
+    ),
+    REJECTED(
+        key = "rejected",
+        labelEn = "Rejected",
+        labelHi = "अस्वीकृत (Rejected)",
+        defaultHeadlineEn = "Your order could not be processed. Please check the reason.",
+        defaultHeadlineHi = "आपका ऑर्डर प्रोसेस नहीं किया जा सका। कृपया कारण देखें।",
+        requiresReason = true
+    ),
+    CANCELLED(
+        key = "cancelled",
+        labelEn = "Cancelled",
+        labelHi = "रद्द (Cancelled)",
+        defaultHeadlineEn = "Your order has been cancelled.",
+        defaultHeadlineHi = "आपका ऑर्डर रद्द कर दिया गया है।",
+        requiresReason = true
+    );
+
+    companion object {
+        fun fromKey(raw: String): OrderStatusType {
+            return when (raw.trim().lowercase()) {
+                "pending", "order_received" -> ORDER_RECEIVED
+                "accepted" -> ACCEPTED
+                "processing", "in_progress" -> PROCESSING
+                "action_required", "document_required" -> DOCUMENT_REQUIRED
+                "on_hold" -> ON_HOLD
+                "completed" -> COMPLETED
+                "rejected" -> REJECTED
+                "cancelled" -> CANCELLED
+                else -> ORDER_RECEIVED
+            }
+        }
+
+        fun matchesFilter(orderStatus: String, filterKey: String): Boolean {
+            if (filterKey.equals("all", ignoreCase = true)) return true
+            val canonicalOrder = fromKey(orderStatus)
+            val canonicalFilter = fromKey(filterKey)
+            return canonicalOrder == canonicalFilter
+        }
+    }
+}
+
+data class OrderStatusHistoryEntry(
+    val statusKey: String,
+    val timestampEpochMs: Long,
+    val note: String = "",
+    val reason: String = "",
+    val notificationEventId: String = "",
+    val notificationStatus: String = ""
+) {
+    fun serialize(): String {
+        val cleanNote = note.replace("|", "/").replace("\n", " ").trim().take(160)
+        val cleanReason = reason.replace("|", "/").replace("\n", " ").trim().take(160)
+        val cleanEventId = notificationEventId.replace("|", "_").trim().take(80)
+        val cleanNotifStatus = notificationStatus.replace("|", "_").trim().take(40)
+        return "${OrderStatusType.fromKey(statusKey).key}|$timestampEpochMs|$cleanNote|$cleanReason|$cleanEventId|$cleanNotifStatus"
+    }
+
+    companion object {
+        fun deserialize(raw: String): OrderStatusHistoryEntry? {
+            val parts = raw.split("|")
+            if (parts.size < 2) return null
+            val statusKey = parts[0].trim().ifBlank { return null }
+            val epochMs = parts[1].trim().toLongOrNull() ?: 0L
+            return OrderStatusHistoryEntry(
+                statusKey = OrderStatusType.fromKey(statusKey).key,
+                timestampEpochMs = epochMs,
+                note = parts.getOrNull(2)?.trim().orEmpty(),
+                reason = parts.getOrNull(3)?.trim().orEmpty(),
+                notificationEventId = parts.getOrNull(4)?.trim().orEmpty(),
+                notificationStatus = parts.getOrNull(5)?.trim().orEmpty()
+            )
+        }
+    }
+}
+
+object OrderStatusNotificationBuilder {
+    fun buildTitleAndMessage(
+        order: ServiceOrder,
+        newStatusKey: String,
+        adminNotes: String = "",
+        rejectionOrCancelReason: String = ""
+    ): Pair<String, String> {
+        val statusType = OrderStatusType.fromKey(newStatusKey)
+        val safeServiceTitle = order.serviceTitleSnapshot.ifBlank { "Online Service" }.trim()
+        val safeOrderNumber = order.orderNumber.ifBlank { order.id.ifBlank { "Order" } }.trim()
+
+        val rawTitle = "Order ${statusType.labelEn}: $safeServiceTitle ($safeOrderNumber)"
+        val title = if (rawTitle.length <= 140) rawTitle else rawTitle.take(137) + "..."
+
+        val parts = mutableListOf<String>()
+        parts.add(statusType.defaultHeadlineEn)
+        parts.add("Service: $safeServiceTitle")
+        parts.add("Order ID: $safeOrderNumber")
+        parts.add("Status: ${statusType.labelEn}")
+
+        val cleanReason = rejectionOrCancelReason.trim()
+        if (cleanReason.isNotEmpty()) {
+            parts.add("Reason: $cleanReason")
+        }
+        val cleanNote = adminNotes.trim()
+        if (cleanNote.isNotEmpty() && cleanNote != cleanReason) {
+            parts.add("Note: $cleanNote")
+        }
+
+        val rawMessage = parts.joinToString(" • ")
+        val message = if (rawMessage.length <= 2000) rawMessage else rawMessage.take(1997) + "..."
+        return title to message
+    }
+}
 
 @IgnoreExtraProperties
 data class UserProfile(
@@ -341,6 +578,21 @@ object WhatsAppOrderHelper {
             "Hello Aditya Online Center (Kateya), I would like to inquire about your digital services."
         }
         val encoded = android.net.Uri.encode(greeting)
+        return "https://wa.me/${contactConfig.normalizedWhatsAppPhone()}?text=$encoded"
+    }
+
+    fun buildServiceInquiryWhatsAppUrl(
+        contactConfig: CenterContactConfig,
+        service: ServiceItem,
+        isHindi: Boolean = false
+    ): String {
+        val serviceName = service.localizedTitle(isHindi).ifBlank { service.title }
+        val message = if (isHindi) {
+            "नमस्ते ${contactConfig.centerName} (कटेया), मुझे \"$serviceName\" सेवा (शुल्क: ₹${service.price}, प्रोसेसिंग समय: ${service.turnaroundTime}) के बारे में जानकारी चाहिए।"
+        } else {
+            "Hello ${contactConfig.centerName} (Kateya), I would like to inquire about the \"$serviceName\" service (Fee: ₹${service.price}, Delivery Time: ${service.turnaroundTime})."
+        }
+        val encoded = android.net.Uri.encode(message)
         return "https://wa.me/${contactConfig.normalizedWhatsAppPhone()}?text=$encoded"
     }
 
@@ -501,6 +753,28 @@ object DefaultCategorySeed {
 }
 
 object DefaultCatalogueSeed {
+    val presetFeatureChipOptions: List<String> = listOf(
+        "ATS Friendly",
+        "Professional Design",
+        "Editable PDF",
+        "Attractive Design",
+        "Personalised",
+        "Fast Processing",
+        "Portal Verified",
+        "Photo & Sign Setup",
+        "Instant Receipt"
+    )
+
+    val presetPromoBadgeOptions: List<String> = listOf(
+        "",
+        "Popular",
+        "Recommended",
+        "Fast Service"
+    )
+
+    fun defaultChipsForServiceId(serviceId: String): List<String> =
+        services.firstOrNull { it.id == serviceId }?.featureChips.orEmpty().take(3)
+
     val services: List<ServiceItem> = listOf(
         ServiceItem(
             id = "svc_resume_modern",
@@ -526,7 +800,9 @@ object DefaultCatalogueSeed {
             isFeatured = true,
             featuredOrder = 1L,
             sortOrder = 1L,
-            isArchived = false
+            isArchived = false,
+            promoBadge = "Popular",
+            featureChips = listOf("ATS Friendly", "Professional Design", "Editable PDF")
         ),
         ServiceItem(
             id = "svc_marriage_biodata",
@@ -551,7 +827,9 @@ object DefaultCatalogueSeed {
             isFeatured = true,
             featuredOrder = 2L,
             sortOrder = 2L,
-            isArchived = false
+            isArchived = false,
+            promoBadge = "Recommended",
+            featureChips = listOf("Attractive Design", "Personalised", "Fast Processing")
         ),
         ServiceItem(
             id = "svc_bihar_scholarship",
@@ -579,7 +857,9 @@ object DefaultCatalogueSeed {
             isFeatured = true,
             featuredOrder = 3L,
             sortOrder = 3L,
-            isArchived = false
+            isArchived = false,
+            promoBadge = "Popular",
+            featureChips = listOf("Portal Verified", "Photo & Sign Setup", "Fast Processing")
         ),
         ServiceItem(
             id = "svc_gov_exam_form",
@@ -606,7 +886,9 @@ object DefaultCatalogueSeed {
             isFeatured = false,
             featuredOrder = 4L,
             sortOrder = 4L,
-            isArchived = false
+            isArchived = false,
+            promoBadge = "Fast Service",
+            featureChips = listOf("Photo & Sign Setup", "Portal Verified", "Instant Receipt")
         ),
         ServiceItem(
             id = "svc_rtps_certificates",
@@ -631,7 +913,9 @@ object DefaultCatalogueSeed {
             isFeatured = false,
             featuredOrder = 5L,
             sortOrder = 5L,
-            isArchived = false
+            isArchived = false,
+            promoBadge = "Recommended",
+            featureChips = listOf("Portal Verified", "Instant Receipt", "Fast Processing")
         ),
         ServiceItem(
             id = "svc_pdf_formatting",
@@ -655,7 +939,9 @@ object DefaultCatalogueSeed {
             isFeatured = false,
             featuredOrder = 6L,
             sortOrder = 6L,
-            isArchived = false
+            isArchived = false,
+            promoBadge = "Fast Service",
+            featureChips = listOf("Editable PDF", "Professional Design", "Fast Processing")
         ),
         ServiceItem(
             id = "svc_pan_assistance",
@@ -680,7 +966,1047 @@ object DefaultCatalogueSeed {
             isFeatured = false,
             featuredOrder = 7L,
             sortOrder = 7L,
-            isArchived = false
+            isArchived = false,
+            promoBadge = "",
+            featureChips = listOf("Photo & Sign Setup", "Portal Verified", "Fast Processing")
         )
     )
 }
+
+/**
+ * Push Notification Topic Categories supported across the Android app, Website Admin Panel,
+ * and Firebase Cloud Messaging topics.
+ */
+enum class NotificationTopicCategory(
+    val key: String,
+    val labelEn: String,
+    val labelHi: String,
+    val descriptionEn: String,
+    val descriptionHi: String,
+    val isPromotional: Boolean = false
+) {
+    GENERAL_ANNOUNCEMENTS(
+        key = "general_announcements",
+        labelEn = "General Announcements",
+        labelHi = "सामान्य सूचनाएं",
+        descriptionEn = "Important center timings, portal status & public notices",
+        descriptionHi = "सेंटर समय, पोर्टल अपडेट और महत्वपूर्ण सूचनाएं"
+    ),
+    GOV_JOBS(
+        key = "gov_jobs",
+        labelEn = "Government Jobs",
+        labelHi = "सरकारी नौकरी अलर्ट",
+        descriptionEn = "BSSC, BPSC, Bihar Police, SSC, Railway & Agniveer notifications",
+        descriptionHi = "BSSC, BPSC, बिहार पुलिस, SSC, रेलवे व अग्निवीर भर्ती सूचनाएं"
+    ),
+    SCHOLARSHIPS(
+        key = "scholarships",
+        labelEn = "Scholarships",
+        labelHi = "छात्रवृत्ति (स्कॉलरशिप)",
+        descriptionEn = "Bihar Post-Matric (PMS), Kanya Utthan & NSP portal dates",
+        descriptionHi = "बिहार पोस्ट-मैट्रिक, कन्या उत्थान और NSP छात्रवृत्ति तिथियां"
+    ),
+    EDUCATION(
+        key = "education",
+        labelEn = "Education",
+        labelHi = "शिक्षा एवं एडमिशन",
+        descriptionEn = "Board results, university admissions, admit cards & counselling",
+        descriptionHi = "बोर्ड रिजल्ट, यूनिवर्सिटी एडमिशन, एडमिट कार्ड और काउंसलिंग"
+    ),
+    NEW_SERVICES(
+        key = "new_services",
+        labelEn = "New Services",
+        labelHi = "नई ऑनलाइन सेवाएं",
+        descriptionEn = "Newly launched digital, Aadhaar, PAN & certificate services",
+        descriptionHi = "नई डिजिटल, आधार, पैन और प्रमाण पत्र सेवाएं"
+    ),
+    OFFERS_UPDATES(
+        key = "offers_updates",
+        labelEn = "Offers and Updates",
+        labelHi = "ऑफ़र एवं विशेष अपडेट",
+        descriptionEn = "Seasonal discounts, student combo packs & special offers",
+        descriptionHi = "छात्रों के लिए विशेष छूट और कॉम्बो ऑफ़र",
+        isPromotional = true
+    );
+
+    companion object {
+        fun fromKey(key: String): NotificationTopicCategory {
+            return entries.firstOrNull { it.key.equals(key.trim(), ignoreCase = true) }
+                ?: GENERAL_ANNOUNCEMENTS
+        }
+
+        val allDefaultKeys: Set<String>
+            get() = entries.map { it.key }.toSet()
+    }
+}
+
+enum class NotificationAudienceType(
+    val key: String,
+    val labelEn: String,
+    val labelHi: String
+) {
+    ALL_USERS(
+        key = "all",
+        labelEn = "All Opted-In Android Users",
+        labelHi = "सभी नोटिफिकेशन ऑन किए हुए ग्राहक"
+    ),
+    TOPIC_SUBSCRIBERS(
+        key = "topic",
+        labelEn = "Topic Category Subscribers",
+        labelHi = "चुनी गई श्रेणी के ग्राहक (Topic)"
+    ),
+    SPECIFIC_USER(
+        key = "user",
+        labelEn = "Specific Customer (UID / Email)",
+        labelHi = "विशेष ग्राहक (UID / ईमेल)"
+    ),
+    TEST_DEVICE(
+        key = "test_device",
+        labelEn = "Authorized Admin Test Device",
+        labelHi = "एडमिन टेस्ट डिवाइस"
+    );
+
+    companion object {
+        fun fromKey(key: String): NotificationAudienceType {
+            return entries.firstOrNull { it.key.equals(key.trim(), ignoreCase = true) }
+                ?: ALL_USERS
+        }
+    }
+}
+
+/**
+ * Firestore document stored in `/fcm_devices/{deviceId}`.
+ * Never stored inside public `/services` or `/settings` documents.
+ */
+@IgnoreExtraProperties
+data class FcmDeviceRegistration(
+    @DocumentId val id: String = "",
+    val deviceId: String = "",
+    val userId: String = "",
+    val userEmail: String = "",
+    val userName: String = "",
+    val fcmToken: String = "",
+    val platform: String = "android",
+    val appVersion: String = "1.0.0",
+    val notificationsEnabled: Boolean = true,
+    val systemPermissionGranted: Boolean = false,
+    val promotionalOptIn: Boolean = true,
+    val subscribedTopics: List<String> = NotificationTopicCategory.allDefaultKeys.toList(),
+    val isTestDevice: Boolean = false,
+    val lastTokenRefreshAt: Timestamp? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Firestore document stored in `/notifications/{notificationId}`.
+ */
+@IgnoreExtraProperties
+data class PushNotificationCampaign(
+    @DocumentId val id: String = "",
+    val tenantId: String = TENANT_ID_ADITYA,
+    val title: String = "",
+    val message: String = "",
+    val imageUrl: String = "",
+    val category: String = NotificationTopicCategory.GENERAL_ANNOUNCEMENTS.key,
+    val audienceType: String = NotificationAudienceType.ALL_USERS.key,
+    val targetTopic: String = NotificationTopicCategory.GENERAL_ANNOUNCEMENTS.key,
+    val targetUserId: String = "",
+    val targetUserEmail: String = "",
+    val targetDeviceId: String = "",
+    val deepLinkRoute: String = "home",
+    val targetServiceId: String = "",
+    val actionLabel: String = "Open",
+    val createdByUid: String = "",
+    val createdByEmail: String = "",
+    val sendStatus: String = "QUEUED",
+    val attemptedCount: Long = 0L,
+    val acceptedFcmCount: Long = 0L,
+    val failedTokenCount: Long = 0L,
+    val deliverySummary: String = "",
+    val idempotencyKey: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Per-user read receipt stored under `/users/{userId}/notification_reads/{notificationId}`.
+ */
+@IgnoreExtraProperties
+data class UserNotificationReadReceipt(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val notificationId: String = "",
+    val read: Boolean = true,
+    @ServerTimestamp val readAt: Timestamp? = null
+)
+
+/**
+ * Combined local + system notification preferences state exposed to the UI.
+ */
+data class CustomerNotificationPreferencesState(
+    val installationId: String = "",
+    val fcmToken: String = "",
+    val hasSeenFirstLaunchPrompt: Boolean = false,
+    val masterNotificationsEnabled: Boolean = true,
+    val systemPermissionGranted: Boolean = false,
+    val promotionalOptIn: Boolean = true,
+    val subscribedTopics: Set<String> = NotificationTopicCategory.allDefaultKeys,
+    val isRegisteredTestDevice: Boolean = false,
+    val lastSyncedAtMillis: Long = 0L
+) {
+    /**
+     * Authoritative check: notifications are only truly active when both the user preference
+     * AND the Android OS system notification permission are enabled.
+     */
+    val isEffectivelyEnabled: Boolean
+        get() = masterNotificationsEnabled && systemPermissionGranted
+}
+
+object DefaultNotificationSeed {
+    fun initialAnnouncements(): List<PushNotificationCampaign> = listOf(
+        PushNotificationCampaign(
+            id = "seed_notif_scholarship_2026",
+            tenantId = TENANT_ID_ADITYA,
+            title = "Bihar Post-Matric & NSP Scholarship Portal Open",
+            message = "Students in Kateya & Gopalganj can now apply for Bihar Post-Matric Scholarship and NSP with instant bonafide & RTPS document formatting.",
+            imageUrl = "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=800&q=80",
+            category = NotificationTopicCategory.SCHOLARSHIPS.key,
+            audienceType = NotificationAudienceType.ALL_USERS.key,
+            targetTopic = NotificationTopicCategory.SCHOLARSHIPS.key,
+            deepLinkRoute = "service:svc_bihar_scholarship",
+            targetServiceId = "svc_bihar_scholarship",
+            actionLabel = "Apply Scholarship",
+            createdByUid = "system_seed",
+            createdByEmail = BOOTSTRAPPED_ADMIN_EMAIL,
+            sendStatus = "IN_APP_DELIVERED",
+            attemptedCount = 1L,
+            acceptedFcmCount = 1L,
+            failedTokenCount = 0L,
+            deliverySummary = "Official Aditya Online Center announcement available in your Notification Inbox.",
+            idempotencyKey = "seed_scholarship_2026"
+        ),
+        PushNotificationCampaign(
+            id = "seed_notif_gov_exam_2026",
+            tenantId = TENANT_ID_ADITYA,
+            title = "BSSC, BPSC & Railway Form Filling Assistance",
+            message = "Get error-free online application, photo/signature 300 DPI resizing, and instant PDF receipt from Aditya Online Center, Kateya.",
+            imageUrl = "https://images.unsplash.com/photo-1434030216411-0b793f4b4173?auto=format&fit=crop&w=800&q=80",
+            category = NotificationTopicCategory.GOV_JOBS.key,
+            audienceType = NotificationAudienceType.ALL_USERS.key,
+            targetTopic = NotificationTopicCategory.GOV_JOBS.key,
+            deepLinkRoute = "service:svc_gov_exam_form",
+            targetServiceId = "svc_gov_exam_form",
+            actionLabel = "View Exam Service",
+            createdByUid = "system_seed",
+            createdByEmail = BOOTSTRAPPED_ADMIN_EMAIL,
+            sendStatus = "IN_APP_DELIVERED",
+            attemptedCount = 1L,
+            acceptedFcmCount = 1L,
+            failedTokenCount = 0L,
+            deliverySummary = "Official Aditya Online Center announcement available in your Notification Inbox.",
+            idempotencyKey = "seed_gov_exam_2026"
+        )
+    )
+}
+
+// ============================================================================
+// DOCUMENT UPLOAD SYSTEM MODELS & CATALOG (/documents/{documentId})
+// ============================================================================
+
+const val DEFAULT_MAX_DOCUMENT_FILE_SIZE_BYTES: Long = 5L * 1024L * 1024L // 5 MB configurable limit
+
+enum class DocumentFilterCategory(
+    val key: String,
+    val labelEn: String,
+    val labelHi: String,
+    val fullCategoryLabelEn: String,
+    val fullCategoryLabelHi: String
+) {
+    ALL("all", "All", "सभी", "All Documents", "सभी दस्तावेज़"),
+    IDENTITY("identity", "Identity", "पहचान", "Identity Proof", "पहचान प्रमाण"),
+    EDUCATION("education", "Education", "शिक्षा", "Education Document", "शैक्षणिक दस्तावेज़"),
+    ADDRESS("address", "Address", "पता", "Address Proof", "पता / निवास प्रमाण"),
+    GOVERNMENT("government", "Government", "सरकारी", "Government Document", "सरकारी प्रमाण पत्र"),
+    OTHER("other", "Other", "अन्य", "Other Document", "अन्य दस्तावेज़");
+
+    fun shortLabel(isHindi: Boolean): String = if (isHindi) labelHi else labelEn
+    fun fullLabel(isHindi: Boolean): String = if (isHindi) fullCategoryLabelHi else fullCategoryLabelEn
+
+    companion object {
+        val selectableUploadCategories: List<DocumentFilterCategory> =
+            listOf(IDENTITY, EDUCATION, ADDRESS, GOVERNMENT, OTHER)
+
+        fun fromKey(raw: String): DocumentFilterCategory = fromKeyOrLabel(raw)
+
+        fun fromKeyOrLabel(raw: String): DocumentFilterCategory {
+            val clean = raw.trim().lowercase()
+            return when {
+                clean == "all" -> ALL
+                clean.contains("ident") || clean.contains("पहचान") -> IDENTITY
+                clean.contains("edu") || clean.contains("marksheet") || clean.contains("शिक्षा") -> EDUCATION
+                clean.contains("addr") || clean.contains("residen") || clean.contains("domicile") || clean.contains("पता") || clean.contains("निवास") -> ADDRESS
+                clean.contains("gov") || clean.contains("caste") || clean.contains("income") || clean.contains("rtps") || clean.contains("सरकारी") -> GOVERNMENT
+                else -> OTHER
+            }
+        }
+    }
+}
+
+enum class DocumentVerificationStatus(
+    val key: String,
+    val labelEn: String,
+    val labelHi: String
+) {
+    VERIFIED("verified", "Verified", "सत्यापित (Verified)"),
+    PENDING("pending", "Pending", "जाँच लंबित (Pending)"),
+    REJECTED("rejected", "Rejected", "अस्वीकृत (Rejected)"),
+    NOT_UPLOADED("not_uploaded", "Not uploaded", "अपलोड नहीं किया गया");
+
+    fun label(isHindi: Boolean): String = if (isHindi) labelHi else labelEn
+
+    companion object {
+        fun fromKey(key: String): DocumentVerificationStatus {
+            return entries.firstOrNull { it.key.equals(key.trim(), ignoreCase = true) } ?: PENDING
+        }
+    }
+}
+
+data class UploadDocumentTypeSpec(
+    val typeKey: String,
+    val titleEn: String,
+    val titleHi: String,
+    val category: DocumentFilterCategory,
+    val subtitleEn: String,
+    val subtitleHi: String,
+    val sampleFileName: String,
+    val showOnHomeGridByDefault: Boolean = false
+) {
+    val key: String get() = typeKey
+    val shortLabel: String get() = titleEn
+    val categorySubtitle: String get() = subtitleEn
+    fun localizedTitle(isHindi: Boolean): String = if (isHindi) titleHi else titleEn
+    fun localizedSubtitle(isHindi: Boolean): String = if (isHindi) subtitleHi else subtitleEn
+}
+
+object DocumentUploadCatalog {
+    val supportedMimeTypes: Set<String> = setOf(
+        "application/pdf",
+        "image/jpeg",
+        "image/jpg",
+        "image/png"
+    )
+
+    val supportedExtensions: Set<String> = setOf("pdf", "jpg", "jpeg", "png")
+
+    val documentTypes: List<UploadDocumentTypeSpec> = listOf(
+        UploadDocumentTypeSpec(
+            typeKey = "aadhaar_card",
+            titleEn = "Aadhaar Card",
+            titleHi = "आधार कार्ड (Aadhaar Card)",
+            category = DocumentFilterCategory.IDENTITY,
+            subtitleEn = "Identity Proof",
+            subtitleHi = "पहचान प्रमाण (Identity Proof)",
+            sampleFileName = "aadhaar.jpg",
+            showOnHomeGridByDefault = true
+        ),
+        UploadDocumentTypeSpec(
+            typeKey = "pan_card",
+            titleEn = "PAN Card",
+            titleHi = "पैन कार्ड (PAN Card)",
+            category = DocumentFilterCategory.IDENTITY,
+            subtitleEn = "Identity Proof",
+            subtitleHi = "पहचान प्रमाण (Identity Proof)",
+            sampleFileName = "pan_card.jpg",
+            showOnHomeGridByDefault = true
+        ),
+        UploadDocumentTypeSpec(
+            typeKey = "voter_id",
+            titleEn = "Voter ID",
+            titleHi = "वोटर आईडी (Voter ID)",
+            category = DocumentFilterCategory.IDENTITY,
+            subtitleEn = "Identity Proof",
+            subtitleHi = "पहचान प्रमाण (Identity Proof)",
+            sampleFileName = "voter_id.jpg",
+            showOnHomeGridByDefault = false
+        ),
+        UploadDocumentTypeSpec(
+            typeKey = "passport",
+            titleEn = "Passport",
+            titleHi = "पासपोर्ट (Passport)",
+            category = DocumentFilterCategory.IDENTITY,
+            subtitleEn = "Identity Proof",
+            subtitleHi = "पहचान प्रमाण (Identity Proof)",
+            sampleFileName = "passport.pdf",
+            showOnHomeGridByDefault = false
+        ),
+        UploadDocumentTypeSpec(
+            typeKey = "marksheet",
+            titleEn = "Marksheet",
+            titleHi = "मार्कशीट (10th / 12th / Graduation)",
+            category = DocumentFilterCategory.EDUCATION,
+            subtitleEn = "Education Document",
+            subtitleHi = "शैक्षणिक दस्तावेज़ (Education Document)",
+            sampleFileName = "marksheet_10th.pdf",
+            showOnHomeGridByDefault = true
+        ),
+        UploadDocumentTypeSpec(
+            typeKey = "caste_certificate",
+            titleEn = "Caste Certificate",
+            titleHi = "जाति प्रमाण पत्र (Caste Certificate)",
+            category = DocumentFilterCategory.GOVERNMENT,
+            subtitleEn = "Government Document",
+            subtitleHi = "सरकारी प्रमाण पत्र (RTPS Bihar)",
+            sampleFileName = "caste_certificate.pdf",
+            showOnHomeGridByDefault = false
+        ),
+        UploadDocumentTypeSpec(
+            typeKey = "income_certificate",
+            titleEn = "Income Certificate",
+            titleHi = "आय प्रमाण पत्र (Income Certificate)",
+            category = DocumentFilterCategory.GOVERNMENT,
+            subtitleEn = "Government Document",
+            subtitleHi = "सरकारी प्रमाण पत्र (RTPS Bihar)",
+            sampleFileName = "income_certificate.pdf",
+            showOnHomeGridByDefault = false
+        ),
+        UploadDocumentTypeSpec(
+            typeKey = "residence_certificate",
+            titleEn = "Residence Certificate",
+            titleHi = "निवास प्रमाण पत्र (Residence Certificate)",
+            category = DocumentFilterCategory.ADDRESS,
+            subtitleEn = "Address Proof",
+            subtitleHi = "पता / निवास प्रमाण (RTPS Bihar)",
+            sampleFileName = "residence_certificate.pdf",
+            showOnHomeGridByDefault = false
+        ),
+        UploadDocumentTypeSpec(
+            typeKey = "photo",
+            titleEn = "Photo",
+            titleHi = "पासपोर्ट फोटो / हस्ताक्षर (Photo)",
+            category = DocumentFilterCategory.IDENTITY,
+            subtitleEn = "Identity Proof",
+            subtitleHi = "पासपोर्ट साइज फोटो (Passport Photo)",
+            sampleFileName = "passport_photo.jpg",
+            showOnHomeGridByDefault = true
+        ),
+        UploadDocumentTypeSpec(
+            typeKey = "other",
+            titleEn = "Other Documents",
+            titleHi = "अन्य दस्तावेज़ (Other Documents)",
+            category = DocumentFilterCategory.OTHER,
+            subtitleEn = "Other Document",
+            subtitleHi = "अन्य प्रमाण पत्र / दस्तावेज़",
+            sampleFileName = "supporting_document.pdf",
+            showOnHomeGridByDefault = false
+        )
+    )
+
+    val types: List<UploadDocumentTypeSpec> get() = documentTypes
+
+    fun fromTypeKey(typeKey: String): UploadDocumentTypeSpec {
+        val clean = typeKey.trim().lowercase()
+        if (clean == "passport_photo" || clean == "photo") {
+            return documentTypes.first { it.typeKey == "photo" }
+        }
+        return documentTypes.firstOrNull { it.typeKey.equals(clean, ignoreCase = true) }
+            ?: documentTypes.first()
+    }
+
+    fun findByKey(key: String): UploadDocumentTypeSpec = fromTypeKey(key)
+
+    /**
+     * Resolves a service requirement string (e.g. "Aadhaar Card [Required] - Linked with mobile")
+     * to a matching `UploadDocumentTypeSpec`, or null if the requirement is a non-file field
+     * like "Mobile Number".
+     */
+    fun matchServiceRequirementToType(rawRequirement: String): UploadDocumentTypeSpec? {
+        val lower = rawRequirement.lowercase()
+        if (lower.contains("mobile number") && !lower.contains("aadhaar")) return null
+        return when {
+            lower.contains("aadhaar") || lower.contains("आधार") -> fromTypeKey("aadhaar_card")
+            lower.contains("pan card") || lower.contains("पैन") -> fromTypeKey("pan_card")
+            lower.contains("voter") || lower.contains("वोटर") -> fromTypeKey("voter_id")
+            lower.contains("passport-size photo") || lower.contains("photograph") || lower.contains("signature") || lower.contains("फोटो") -> fromTypeKey("photo")
+            lower.contains("passport") && !lower.contains("photo") -> fromTypeKey("passport")
+            lower.contains("marksheet") || lower.contains("graduation") || lower.contains("bonafide") || lower.contains("मार्कशीट") -> fromTypeKey("marksheet")
+            lower.contains("caste") || lower.contains("जाति") -> fromTypeKey("caste_certificate")
+            lower.contains("income") || lower.contains("आय") -> fromTypeKey("income_certificate")
+            lower.contains("residence") || lower.contains("domicile") || lower.contains("निवास") -> fromTypeKey("residence_certificate")
+            lower.contains("passbook") || lower.contains("other") || lower.contains("custom") || lower.contains("document") -> fromTypeKey("other")
+            else -> null
+        }
+    }
+}
+
+/**
+ * Firestore document stored in `/documents/{documentId}`.
+ * Stores document metadata, verification status, storage path, and linked order IDs.
+ * Raw binary file contents are NEVER stored in Firestore.
+ */
+@IgnoreExtraProperties
+data class CustomerDocument(
+    @DocumentId val id: String = "",
+    val documentId: String = "",
+    val tenantId: String = TENANT_ID_ADITYA,
+    val userId: String = "",
+    val customerName: String = "",
+    val customerEmail: String = "",
+    val documentTypeKey: String = "aadhaar_card",
+    val documentName: String = "Aadhaar Card",
+    val categoryKey: String = DocumentFilterCategory.IDENTITY.key,
+    val categoryLabel: String = DocumentFilterCategory.IDENTITY.fullCategoryLabelEn,
+    val fileName: String = "aadhaar.jpg",
+    val fileFormat: String = "JPG",
+    val mimeType: String = "image/jpeg",
+    val fileSizeBytes: Long = 493568L, // 482 KB
+    val storagePath: String = "",
+    val localFilePath: String = "",
+    val expiryDate: String = "",
+    val saveForFutureOrders: Boolean = true,
+    val verificationStatus: String = DocumentVerificationStatus.PENDING.key,
+    val adminRemarks: String = "",
+    val attachedOrderIds: List<String> = emptyList(),
+    val attachedOrderNumbers: List<String> = emptyList(),
+    val version: Long = 1L,
+    val uploadedAt: Timestamp? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val effectiveId: String
+        get() = documentId.ifBlank { id }
+
+    val parsedVerificationStatus: DocumentVerificationStatus
+        get() = DocumentVerificationStatus.fromKey(verificationStatus)
+
+    val verificationEnum: DocumentVerificationStatus
+        get() = parsedVerificationStatus
+
+    val parsedCategory: DocumentFilterCategory
+        get() = DocumentFilterCategory.fromKeyOrLabel(categoryKey.ifBlank { categoryLabel })
+
+    fun formattedFileSize(): String {
+        val bytes = fileSizeBytes.coerceAtLeast(1024L)
+        return if (bytes >= 1024L * 1024L) {
+            val mb = bytes.toDouble() / (1024.0 * 1024.0)
+            String.format(java.util.Locale.US, "%.1f MB", mb)
+        } else {
+            val kb = (bytes / 1024L).coerceAtLeast(1L)
+            "$kb KB"
+        }
+    }
+
+    fun shortFormatLabel(): String {
+        val lowerMime = mimeType.lowercase()
+        val lowerName = fileName.lowercase()
+        return when {
+            fileFormat.isNotBlank() && fileFormat.uppercase() in setOf("PDF", "PNG", "JPG", "JPEG") -> fileFormat.uppercase()
+            lowerMime.contains("pdf") || lowerName.endsWith(".pdf") -> "PDF"
+            lowerMime.contains("png") || lowerName.endsWith(".png") -> "PNG"
+            else -> "JPG"
+        }
+    }
+
+    fun formattedUploadedDate(): String {
+        val ts = uploadedAt ?: updatedAt ?: createdAt
+        return if (ts != null) {
+            val sdf = java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.US)
+            sdf.format(ts.toDate())
+        } else {
+            "31 Oct 2026, 09:41 AM"
+        }
+    }
+
+    fun toOrderAttachmentReference(): String {
+        val statusLabel = parsedVerificationStatus.labelEn
+        return "$documentName ($fileName • ${formattedFileSize()} • $statusLabel) [DOC:$effectiveId]"
+    }
+}
+
+object DefaultCustomerDocumentSeed {
+    fun getSampleDocumentsForPreview(userId: String, customerName: String = "Rohan Kumar"): List<CustomerDocument> =
+        initialDocumentsForUser(userId, customerName)
+
+    fun initialDocumentsForUser(userId: String, customerName: String): List<CustomerDocument> {
+        val safeUid = userId.ifBlank { "customer_session" }
+        val safeName = customerName.ifBlank { "Aditya Customer" }
+        return listOf(
+            CustomerDocument(
+                id = "doc_seed_aadhaar_$safeUid",
+                documentId = "doc_seed_aadhaar_$safeUid",
+                tenantId = TENANT_ID_ADITYA,
+                userId = safeUid,
+                customerName = safeName,
+                documentTypeKey = "aadhaar_card",
+                documentName = "Aadhaar Card",
+                categoryKey = DocumentFilterCategory.IDENTITY.key,
+                categoryLabel = "Identity Proof",
+                fileName = "aadhaar.jpg",
+                fileFormat = "JPG",
+                mimeType = "image/jpeg",
+                fileSizeBytes = 493568L, // 482 KB
+                storagePath = "customer_documents/$safeUid/doc_seed_aadhaar_$safeUid/aadhaar.jpg",
+                localFilePath = "",
+                expiryDate = "",
+                saveForFutureOrders = true,
+                verificationStatus = DocumentVerificationStatus.VERIFIED.key,
+                adminRemarks = "Verified by Aditya Online Center desk",
+                attachedOrderIds = emptyList(),
+                attachedOrderNumbers = emptyList(),
+                version = 1L,
+                uploadedAt = Timestamp.now(),
+                createdAt = Timestamp.now(),
+                updatedAt = Timestamp.now()
+            ),
+            CustomerDocument(
+                id = "doc_seed_pan_$safeUid",
+                documentId = "doc_seed_pan_$safeUid",
+                tenantId = TENANT_ID_ADITYA,
+                userId = safeUid,
+                customerName = safeName,
+                documentTypeKey = "pan_card",
+                documentName = "PAN Card",
+                categoryKey = DocumentFilterCategory.IDENTITY.key,
+                categoryLabel = "Identity Proof",
+                fileName = "pan_card.jpg",
+                fileFormat = "JPG",
+                mimeType = "image/jpeg",
+                fileSizeBytes = 358400L, // 350 KB
+                storagePath = "customer_documents/$safeUid/doc_seed_pan_$safeUid/pan_card.jpg",
+                localFilePath = "",
+                expiryDate = "",
+                saveForFutureOrders = true,
+                verificationStatus = DocumentVerificationStatus.VERIFIED.key,
+                adminRemarks = "Verified e-PAN copy",
+                attachedOrderIds = emptyList(),
+                attachedOrderNumbers = emptyList(),
+                version = 1L,
+                uploadedAt = Timestamp.now(),
+                createdAt = Timestamp.now(),
+                updatedAt = Timestamp.now()
+            )
+        )
+    }
+}
+
+// ============================================================================
+// ONLINE PAYMENT & DIGITAL RECEIPT SYSTEM MODELS (10-Screen Flow + Admin Sync)
+// ============================================================================
+
+typealias BusinessSettings = CenterContactConfig
+typealias OrderStatusCatalog = OrderStatusType
+const val PRIMARY_ADMIN_EMAIL = BOOTSTRAPPED_ADMIN_EMAIL
+
+enum class AppLanguage {
+    ENGLISH,
+    HINDI
+}
+
+const val PAYMENT_SETTINGS_DOC_ID = "payment_config"
+
+enum class PaymentStatusType(
+    val key: String,
+    val labelEn: String,
+    val labelHi: String,
+    val badgeTextEn: String,
+    val badgeTextHi: String
+) {
+    INITIATED(
+        key = "initiated",
+        labelEn = "Initiated",
+        labelHi = "भुगतान प्रारंभ",
+        badgeTextEn = "Initiated",
+        badgeTextHi = "प्रारंभ"
+    ),
+    PENDING_VERIFICATION(
+        key = "pending_verification",
+        labelEn = "Pending Verification",
+        labelHi = "सत्यापन लंबित",
+        badgeTextEn = "Pending Verification",
+        badgeTextHi = "सत्यापन लंबित"
+    ),
+    PAID(
+        key = "paid",
+        labelEn = "Paid",
+        labelHi = "भुगतान सफल",
+        badgeTextEn = "Paid",
+        badgeTextHi = "भुगतान सफल"
+    ),
+    FAILED(
+        key = "failed",
+        labelEn = "Failed",
+        labelHi = "भुगतान अस्वीकृत",
+        badgeTextEn = "Failed",
+        badgeTextHi = "अस्वीकृत"
+    ),
+    EXPIRED(
+        key = "expired",
+        labelEn = "Expired",
+        labelHi = "समय समाप्त",
+        badgeTextEn = "Expired",
+        badgeTextHi = "समय समाप्त"
+    ),
+    REFUNDED(
+        key = "refunded",
+        labelEn = "Refunded",
+        labelHi = "रिफंड किया गया",
+        badgeTextEn = "Refunded",
+        badgeTextHi = "रिफंड"
+    ),
+    PARTIALLY_REFUNDED(
+        key = "partially_refunded",
+        labelEn = "Partially Refunded",
+        labelHi = "आंशिक रिफंड",
+        badgeTextEn = "Partial Refund",
+        badgeTextHi = "आंशिक रिफंड"
+    ),
+    UNPAID(
+        key = "unpaid",
+        labelEn = "Unpaid",
+        labelHi = "भुगतान बाकी",
+        badgeTextEn = "Unpaid",
+        badgeTextHi = "बाकी"
+    );
+
+    fun isVerifiedPaid(): Boolean = this == PAID
+
+    companion object {
+        fun fromKey(rawKey: String): PaymentStatusType {
+            val clean = rawKey.trim().lowercase()
+            return when (clean) {
+                "verified", "paid", "success", "completed" -> PAID
+                "pending_verification", "verifying", "pending" -> PENDING_VERIFICATION
+                "initiated", "created" -> INITIATED
+                "failed", "rejected", "declined" -> FAILED
+                "expired", "timeout" -> EXPIRED
+                "refunded" -> REFUNDED
+                "partially_refunded", "partial_refund" -> PARTIALLY_REFUNDED
+                else -> UNPAID
+            }
+        }
+    }
+}
+
+enum class PaymentMethodType(
+    val key: String,
+    val titleEn: String,
+    val titleHi: String,
+    val subtitleEn: String,
+    val subtitleHi: String,
+    val shortBadgeEn: String,
+    val isRecommended: Boolean = false
+) {
+    UPI_QR(
+        key = "upi_qr",
+        titleEn = "UPI (Recommended)",
+        titleHi = "UPI (अनुशंसित - QR और ऐप्स)",
+        subtitleEn = "Scan Dynamic QR or pay with PhonePe, Google Pay, Paytm, BHIM",
+        subtitleHi = "डायनामिक QR स्कैन करें या PhonePe, Google Pay, Paytm, BHIM से भुगतान करें",
+        shortBadgeEn = "UPI",
+        isRecommended = true
+    ),
+    UPI_INTENT(
+        key = "upi_intent",
+        titleEn = "Direct UPI App Intent",
+        titleHi = "सीधे UPI ऐप से भुगतान",
+        subtitleEn = "Open installed UPI app with pre-filled amount & order reference",
+        subtitleHi = "राशि और ऑर्डर रेफरेंस के साथ सीधे UPI ऐप खोलें",
+        shortBadgeEn = "UPI App"
+    ),
+    MANUAL_UPI(
+        key = "manual_upi",
+        titleEn = "UPI ID Transfer + UTR Verification",
+        titleHi = "UPI ID ट्रांसफर + UTR सत्यापन",
+        subtitleEn = "Pay to business UPI ID and submit 12-digit UTR / screenshot",
+        subtitleHi = "व्यापारिक UPI ID पर भुगतान करें और 12-अंकीय UTR दर्ज करें",
+        shortBadgeEn = "Manual UPI"
+    );
+
+    companion object {
+        fun fromKey(rawKey: String): PaymentMethodType {
+            val clean = rawKey.trim().lowercase()
+            return entries.firstOrNull { it.key == clean } ?: UPI_QR
+        }
+    }
+}
+
+/**
+ * Shared business payment & receipt configuration stored in `/settings/payment_config`.
+ * Managed by authorized admins and read by Android & Web clients.
+ */
+@IgnoreExtraProperties
+data class PaymentSettingsConfig(
+    val tenantId: String = TENANT_ID_ADITYA,
+    val upiId: String = "adityaonlinecenter@okaxis",
+    val payeeDisplayName: String = "Aditya Online Center",
+    val merchantCode: String = "0000",
+    val qrEnabled: Boolean = true,
+    val upiIntentEnabled: Boolean = true,
+    val manualUpiEnabled: Boolean = true,
+    val defaultGovernmentFeeNoteEn: String = "Final amount may vary as per government portal charges.",
+    val defaultGovernmentFeeNoteHi: String = "सरकारी पोर्टल शुल्क के अनुसार अंतिम राशि भिन्न हो सकती है।",
+    val paymentInstructionsEn: String = "After payment, submit your 12-digit UPI Ref/UTR number. Your order and digital receipt are confirmed once payment is verified.",
+    val paymentInstructionsHi: String = "भुगतान के बाद अपना 12-अंकीय UPI Ref/UTR नंबर दर्ज करें। सत्यापन के बाद आपकी डिजिटल रसीद जारी की जाएगी।",
+    val receiptPrefix: String = "AOC-R",
+    val receiptFooterEn: String = "Thank you for choosing Aditya Online Center, Kateya, Gopalganj (Bihar).",
+    val receiptFooterHi: String = "आदित्य ऑनलाइन सेंटर, कटेया, गोपालगंज (बिहार) को चुनने के लिए धन्यवाद।",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Pricing & service metadata helper for the 10-screen payment flow.
+ */
+data class ServicePaymentBreakdown(
+    val serviceCharge: Int,
+    val governmentFeeApproxMin: Int,
+    val governmentFeeApproxMax: Int,
+    val governmentFeeApplied: Int,
+    val additionalCharges: Int,
+    val taxAmount: Int,
+    val discountAmount: Int,
+    val couponCode: String,
+    val finalPayableAmount: Int,
+    val governmentFeeRangeLabel: String,
+    val includedFeaturesEn: List<String>,
+    val includedFeaturesHi: List<String>
+) {
+    companion object {
+        fun calculateForService(
+            service: ServiceItem,
+            discountAmount: Int = 0,
+            couponCode: String = "",
+            additionalCharges: Int = 0,
+            governmentFeeApplied: Int = 0
+        ): ServicePaymentBreakdown {
+            val basePrice = service.price.toInt().coerceAtLeast(0)
+            val isGovOrForm = service.category in setOf("government_schemes", "education_services", "online_form_filling", "aadhaar_services", "pan_card", "voter_id", "passport")
+            val govFeeMax = when (service.category) {
+                "passport" -> 1500
+                "pan_card" -> 107
+                "aadhaar_services" -> 50
+                else -> if (isGovOrForm) 100 else 0
+            }
+            val rangeLabel = if (govFeeMax > 0) "₹0 - ₹$govFeeMax" else "₹0"
+            val subtotal = (basePrice + governmentFeeApplied + additionalCharges).coerceAtLeast(0)
+            val safeDiscount = discountAmount.coerceIn(0, subtotal)
+            val finalPayable = (subtotal - safeDiscount).coerceAtLeast(0)
+
+            return ServicePaymentBreakdown(
+                serviceCharge = basePrice,
+                governmentFeeApproxMin = 0,
+                governmentFeeApproxMax = govFeeMax,
+                governmentFeeApplied = governmentFeeApplied,
+                additionalCharges = additionalCharges,
+                taxAmount = 0,
+                discountAmount = safeDiscount,
+                couponCode = couponCode,
+                finalPayableAmount = finalPayable,
+                governmentFeeRangeLabel = rangeLabel,
+                includedFeaturesEn = listOf(
+                    "Form filling with correct details",
+                    "Document verification",
+                    "Portal submission",
+                    "Application number sharing",
+                    "Status tracking support"
+                ),
+                includedFeaturesHi = listOf(
+                    "सही विवरण के साथ फॉर्म भरना",
+                    "दस्तावेज़ सत्यापन (Document Check)",
+                    "पोर्टल पर सुरक्षित सबमिशन",
+                    "आवेदन संख्या (Application No.) साझा करना",
+                    "स्टेटस ट्रैकिंग सहायता"
+                )
+            )
+        }
+    }
+}
+
+/**
+ * Firestore document stored in `/payments/{paymentId}`.
+ * Tracks full payment lifecycle, itemized charges, manual UTR claim, admin verification,
+ * digital receipt number (`AOC-R-YYYYMMDD-XXX`), and refund state.
+ */
+@IgnoreExtraProperties
+data class PaymentRecord(
+    @DocumentId val id: String = "",
+    val paymentId: String = "",
+    val tenantId: String = TENANT_ID_ADITYA,
+    val orderId: String = "",
+    val orderNumber: String = "",
+    val receiptNumber: String = "",
+    val userId: String = "",
+    val customerName: String = "",
+    val customerPhone: String = "",
+    val customerEmail: String = "",
+    val serviceId: String = "",
+    val serviceTitle: String = "",
+    val serviceCategory: String = "",
+    val serviceCharge: Int = 0,
+    val governmentFee: Int = 0,
+    val governmentFeeNote: String = "₹0 - ₹100",
+    val additionalCharges: Int = 0,
+    val taxAmount: Int = 0,
+    val discountAmount: Int = 0,
+    val couponCode: String = "",
+    val finalPayableAmount: Int = 0,
+    val paymentMethod: String = PaymentMethodType.UPI_QR.key,
+    val upiIdUsed: String = "adityaonlinecenter@okaxis",
+    val transactionReference: String = "",
+    val paymentTimestampText: String = "",
+    val screenshotPath: String = "",
+    val paymentStatus: String = PaymentStatusType.INITIATED.key,
+    val orderStatusSnapshot: String = OrderStatusCatalog.ORDER_RECEIVED.key,
+    val verificationNote: String = "",
+    val verifiedByUid: String = "",
+    val verifiedByEmail: String = "",
+    val verifiedAt: Timestamp? = null,
+    val refundAmount: Int = 0,
+    val refundReason: String = "",
+    val idempotencyKey: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val effectiveId: String
+        get() = paymentId.ifBlank { id }
+
+    val parsedStatus: PaymentStatusType
+        get() = PaymentStatusType.fromKey(paymentStatus)
+
+    val parsedMethod: PaymentMethodType
+        get() = PaymentMethodType.fromKey(paymentMethod)
+
+    fun formattedDateTime(): String {
+        if (paymentTimestampText.isNotBlank()) return paymentTimestampText
+        val ts = verifiedAt ?: updatedAt ?: createdAt
+        return if (ts != null) {
+            val sdf = java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.US)
+            sdf.format(ts.toDate())
+        } else {
+            "31 Oct 2026, 09:41 AM"
+        }
+    }
+
+    fun formattedMethodDisplay(): String {
+        return when (parsedMethod) {
+            PaymentMethodType.UPI_QR, PaymentMethodType.UPI_INTENT, PaymentMethodType.MANUAL_UPI ->
+                "UPI (${upiIdUsed.ifBlank { "adityaonlinecenter@okaxis" }})"
+        }
+    }
+}
+
+object PaymentNotificationBuilder {
+    fun buildPaymentNotification(
+        orderNumber: String,
+        serviceTitle: String,
+        amount: Int,
+        newStatus: PaymentStatusType,
+        receiptNumber: String,
+        adminNote: String = ""
+    ): Pair<String, String> {
+        val cleanOrder = if (orderNumber.startsWith("#")) orderNumber else "#$orderNumber"
+        val title = when (newStatus) {
+            PaymentStatusType.PAID -> "Payment Confirmed: ₹$amount ($cleanOrder)"
+            PaymentStatusType.PENDING_VERIFICATION -> "Payment Under Verification ($cleanOrder)"
+            PaymentStatusType.FAILED -> "Payment Verification Failed ($cleanOrder)"
+            PaymentStatusType.REFUNDED, PaymentStatusType.PARTIALLY_REFUNDED -> "Refund Processed ($cleanOrder)"
+            else -> "Payment Update ($cleanOrder)"
+        }
+        val baseBody = when (newStatus) {
+            PaymentStatusType.PAID ->
+                "Your payment of ₹$amount for $serviceTitle ($cleanOrder) has been verified! Digital Receipt $receiptNumber is now ready to download."
+            PaymentStatusType.PENDING_VERIFICATION ->
+                "We received your UPI payment claim of ₹$amount for $serviceTitle ($cleanOrder). Our desk is verifying your UTR reference."
+            PaymentStatusType.FAILED ->
+                "Your payment claim for $serviceTitle ($cleanOrder) could not be verified. Please check your UTR reference or contact support."
+            PaymentStatusType.REFUNDED, PaymentStatusType.PARTIALLY_REFUNDED ->
+                "A refund update has been recorded for $serviceTitle ($cleanOrder)."
+            else ->
+                "Payment status for $serviceTitle ($cleanOrder) updated to ${newStatus.labelEn}."
+        }
+        val fullMessage = if (adminNote.isNotBlank()) {
+            "$baseBody Note: ${adminNote.trim()}"
+        } else {
+            baseBody
+        }
+        return title to fullMessage
+    }
+
+    fun generateReceiptNumber(orderNumber: String, prefix: String = "AOC-R"): String {
+        val digits = orderNumber.filter { it.isDigit() }
+        val datePart = if (digits.length >= 8) {
+            digits.take(8)
+        } else {
+            java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+        }
+        val suffix = if (digits.length >= 3) {
+            digits.takeLast(3)
+        } else {
+            ((kotlin.math.abs(orderNumber.hashCode()) % 900) + 100).toString()
+        }
+        return "$prefix-$datePart-$suffix"
+    }
+
+    fun generateOrderNumber(): String {
+        val datePart = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+        val suffix = ((System.currentTimeMillis() % 900000L) + 100000L).toString().takeLast(6)
+        return "AOC$datePart$suffix"
+    }
+}
+
+object DefaultPaymentSeed {
+    fun initialPaymentsForUser(
+        userId: String,
+        customerName: String = "Rohan Kumar",
+        customerPhone: String = "9876543210",
+        customerEmail: String = "customer@adityaonline.in"
+    ): List<PaymentRecord> {
+        val safeUid = userId.ifBlank { "customer_session" }
+        val safeName = customerName.ifBlank { "Rohan Kumar" }
+        val safePhone = customerPhone.ifBlank { "9876543210" }
+        return listOf(
+            PaymentRecord(
+                id = "pay_seed_scholarship_$safeUid",
+                paymentId = "pay_seed_scholarship_$safeUid",
+                tenantId = TENANT_ID_ADITYA,
+                orderId = "ord_seed_scholarship_$safeUid",
+                orderNumber = "AOC202610311234",
+                receiptNumber = "AOC-R-20261031-001",
+                userId = safeUid,
+                customerName = safeName,
+                customerPhone = safePhone,
+                customerEmail = customerEmail,
+                serviceId = "svc_scholarship_form",
+                serviceTitle = "Bihar Scholarship Form",
+                serviceCategory = "education_services",
+                serviceCharge = 150,
+                governmentFee = 0,
+                governmentFeeNote = "₹0 - ₹100",
+                additionalCharges = 0,
+                taxAmount = 0,
+                discountAmount = 0,
+                couponCode = "",
+                finalPayableAmount = 150,
+                paymentMethod = PaymentMethodType.UPI_QR.key,
+                upiIdUsed = "adityaonlinecenter@okaxis",
+                transactionReference = "T261031094125",
+                paymentTimestampText = "31 Oct 2026, 09:41 AM",
+                screenshotPath = "",
+                paymentStatus = PaymentStatusType.PAID.key,
+                orderStatusSnapshot = OrderStatusCatalog.ORDER_RECEIVED.key,
+                verificationNote = "Verified via Axis Merchant UPI statement",
+                verifiedByUid = "admin_aditya",
+                verifiedByEmail = PRIMARY_ADMIN_EMAIL,
+                verifiedAt = Timestamp.now(),
+                refundAmount = 0,
+                refundReason = "",
+                idempotencyKey = "idem_seed_scholarship_$safeUid",
+                createdAt = Timestamp.now(),
+                updatedAt = Timestamp.now()
+            )
+        )
+    }
+}
+
+
+

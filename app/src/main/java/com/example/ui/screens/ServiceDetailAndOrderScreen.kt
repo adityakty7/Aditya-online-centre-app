@@ -95,7 +95,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.CenterContactConfig
+import com.example.data.model.CustomerDocument
 import com.example.data.model.DocumentRequirementSpec
+import com.example.data.model.DocumentUploadCatalog
+import com.example.data.model.DocumentVerificationStatus
 import com.example.data.model.ServiceCategory
 import com.example.data.model.ServiceItem
 import com.example.data.model.ServiceOrder
@@ -140,7 +143,8 @@ fun ServiceDetailScreen(
         customerName: String,
         customerPhone: String,
         detailsSummary: String
-    ) -> Unit = { _, _, _ -> }
+    ) -> Unit = { _, _, _ -> },
+    onStartOnlinePaymentFlow: (ServiceItem) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val categoryEnum = ServiceCategory.fromKey(service.category)
@@ -597,6 +601,39 @@ fun ServiceDetailScreen(
                     )
                 }
 
+                OutlinedButton(
+                    onClick = { onStartOnlinePaymentFlow(service) },
+                    enabled = service.active,
+                    border = BorderStroke(1.5.dp, ElectricCyan),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .minimumInteractiveComponentSize()
+                        .bounceClick()
+                        .testTag("service_detail_online_payment_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                        contentDescription = null,
+                        tint = ElectricCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isHindi) {
+                            "ऑनलाइन भुगतान और डिजिटल रसीद (₹${service.price})"
+                        } else {
+                            "Online Payment & Digital Receipt (₹${service.price})"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        color = ElectricCyan,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 Button(
                     onClick = { showWhatsAppOrderDialog = true },
                     enabled = service.active,
@@ -668,7 +705,9 @@ fun OrderApplicationScreen(
         documentLinks: List<String>,
         upiReference: String
     ) -> Unit,
-    contactConfig: CenterContactConfig = CenterContactConfig()
+    contactConfig: CenterContactConfig = CenterContactConfig(),
+    customerDocuments: List<CustomerDocument> = emptyList(),
+    onOpenDocumentUploadVault: (preselectedTypeKey: String) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -1003,6 +1042,169 @@ fun OrderApplicationScreen(
                         fontWeight = FontWeight.Bold,
                         color = ElectricCyan
                     )
+
+                    // My Documents Vault Integration: Required Documents Checklist & 1-Tap Consent Attachment
+                    Surface(
+                        color = CharcoalElevated.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("order_vault_checklist_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isHindi) {
+                                        "मेरे दस्तावेज़ वॉल्ट (My Documents)"
+                                    } else {
+                                        "Attach from My Documents Vault"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                OutlinedButton(
+                                    onClick = { onOpenDocumentUploadVault("") },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, ElectricCyan),
+                                    modifier = Modifier.testTag("order_open_document_vault_button")
+                                ) {
+                                    Text(
+                                        text = if (isHindi) "नया अपलोड करें" else "+ Upload New",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ElectricCyan
+                                    )
+                                }
+                            }
+
+                            val reusableDocs = remember(customerDocuments) {
+                                customerDocuments.filter { it.saveForFutureOrders }
+                            }
+
+                            service.requirements.forEach { rawReq ->
+                                val reqSpec = remember(rawReq) { DocumentRequirementSpec.fromFormattedString(rawReq) }
+                                val matchedTypeSpec = remember(reqSpec.labelEn) {
+                                    DocumentUploadCatalog.matchServiceRequirementToType(reqSpec.labelEn)
+                                }
+                                val matchingVaultDoc = remember(reusableDocs, matchedTypeSpec) {
+                                    if (matchedTypeSpec != null) {
+                                        reusableDocs.firstOrNull { it.documentTypeKey == matchedTypeSpec.key }
+                                    } else {
+                                        reusableDocs.firstOrNull {
+                                            reqSpec.labelEn.contains(it.documentName, ignoreCase = true) ||
+                                                it.documentName.contains(reqSpec.labelEn, ignoreCase = true)
+                                        }
+                                    }
+                                }
+                                val formattedRef = matchingVaultDoc?.let {
+                                    "[DOC:${it.id}] ${it.documentName} (${it.fileName} • ${it.formattedFileSize()})"
+                                }
+                                val isAlreadyAttached = formattedRef != null && attachedDocs.contains(formattedRef)
+
+                                Surface(
+                                    color = Color(0xFF071024),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = when {
+                                            isAlreadyAttached -> StatusVerifiedGreen
+                                            matchingVaultDoc != null -> ElectricBlueBright.copy(alpha = 0.5f)
+                                            else -> NeonOrange.copy(alpha = 0.55f)
+                                        }
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isHindi && reqSpec.labelHi.isNotBlank()) reqSpec.labelHi else reqSpec.labelEn,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                            if (matchingVaultDoc != null) {
+                                                val statusColor = when (matchingVaultDoc.verificationEnum) {
+                                                    DocumentVerificationStatus.VERIFIED -> StatusVerifiedGreen
+                                                    DocumentVerificationStatus.PENDING -> NeonOrange
+                                                    DocumentVerificationStatus.REJECTED -> StatusErrorRed
+                                                    DocumentVerificationStatus.NOT_UPLOADED -> NeonOrange
+                                                }
+                                                Text(
+                                                    text = "Saved: ${matchingVaultDoc.fileName} (${matchingVaultDoc.verificationEnum.labelEn})",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = statusColor
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = if (isHindi) "मेरे दस्तावेज़ में उपलब्ध नहीं" else "Missing in My Documents",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = NeonOrange
+                                                )
+                                            }
+                                        }
+
+                                        if (matchingVaultDoc != null && formattedRef != null) {
+                                            Button(
+                                                onClick = {
+                                                    if (isAlreadyAttached) {
+                                                        attachedDocs.remove(formattedRef)
+                                                    } else if (attachedDocs.size < 15) {
+                                                        attachedDocs.add(formattedRef)
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (isAlreadyAttached) StatusVerifiedGreen else ElectricBlueBright,
+                                                    contentColor = if (isAlreadyAttached) Color.Black else Color.White
+                                                ),
+                                                modifier = Modifier.testTag("order_attach_vault_doc_${matchingVaultDoc.documentTypeKey}")
+                                            ) {
+                                                Text(
+                                                    text = if (isAlreadyAttached) "Attached ✓" else "Attach",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        } else {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onOpenDocumentUploadVault(matchedTypeSpec?.key.orEmpty())
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                border = BorderStroke(1.dp, NeonOrange),
+                                                modifier = Modifier.testTag("order_upload_missing_doc_${matchedTypeSpec?.key ?: "other"}")
+                                            ) {
+                                                Text(
+                                                    text = if (isHindi) "अपलोड करें" else "Upload",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = NeonOrange
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     OutlinedTextField(
                         value = externalDocLinkInput,
@@ -1572,7 +1774,8 @@ fun OrderConfirmationScreen(
     isHindi: Boolean,
     onTrackOrder: (ServiceOrder) -> Unit,
     onBackToHome: () -> Unit,
-    contactConfig: CenterContactConfig = CenterContactConfig()
+    contactConfig: CenterContactConfig = CenterContactConfig(),
+    onOpenDigitalReceiptFlow: (ServiceOrder, Int) -> Unit = { _, _ -> }
 ) {
     BackHandler(onBack = onBackToHome)
     val context = LocalContext.current
@@ -1825,6 +2028,35 @@ fun OrderConfirmationScreen(
                             isHindi = isHindi,
                             contactConfig = contactConfig,
                             onDismiss = { showReceiptModal = false }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = { onOpenDigitalReceiptFlow(order, 8) },
+                        border = BorderStroke(1.2.dp, ElectricCyan),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .minimumInteractiveComponentSize()
+                            .bounceClick()
+                            .testTag("order_confirm_digital_receipt_flow_button"),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                            contentDescription = null,
+                            tint = ElectricCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isHindi) "डिजिटल रसीद (PDF) और विकल्प खोलें" else "Open Digital Payment Receipt & PDF Options",
+                            fontWeight = FontWeight.Bold,
+                            color = ElectricCyan,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
 

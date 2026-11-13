@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.AccountCircle
@@ -40,15 +41,19 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -64,8 +69,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -77,32 +84,51 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.CenterContactConfig
+import com.example.data.model.OrderStatusNotificationBuilder
+import com.example.data.model.OrderStatusType
 import com.example.data.model.ServiceOrder
 import com.example.data.model.UserProfile
 import com.example.data.model.WhatsAppOrderHelper
+import java.util.Date
+import com.example.ui.components.AdityaBrandEmblem
 import com.example.ui.components.ConnectWithMeCard
 import com.example.ui.components.DynamicUpiQrAndPayCard
+import com.example.ui.components.Glowing3DIconBadge
 import com.example.ui.components.OrderReceiptPreviewDialog
 import com.example.ui.components.PulsingDotIndicator
+import com.example.ui.components.SocialMediaOfficialProfilesCard
 import com.example.ui.components.StaggeredEntranceItem
 import com.example.ui.components.WhatsAppBrandGreen
 import com.example.ui.components.bounceClick
+import com.example.ui.components.glassCardContainerColor
+import com.example.ui.components.glassSpecularBorderBrush
+import com.example.ui.components.glassSurfaceOverlayBrush
 import com.example.ui.components.launchExternalUriSafely
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.ElectricBlueBright
 import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.LuminousPurple
 import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.StatusErrorRed
 import com.example.ui.theme.StatusPendingAmber
 import com.example.ui.theme.StatusProcessingBlue
 import com.example.ui.theme.StatusVerifiedGreen
+import com.example.ui.theme.VividViolet
 import com.example.viewmodel.UiState
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -119,10 +145,13 @@ fun MyOrdersScreen(
     val statusFilters = remember {
         listOf(
             "all" to ("All Orders" to "सभी ऑर्डर"),
-            "pending" to ("Submitted" to "लंबित"),
-            "processing" to ("In Progress" to "प्रक्रिया में"),
-            "action_required" to ("Action Needed" to "दस्तावेज़ आवश्यक"),
+            "pending" to ("Order Received" to "प्राप्त / लंबित"),
+            "accepted" to ("Accepted" to "स्वीकृत"),
+            "processing" to ("Processing" to "प्रक्रिया में"),
+            "action_required" to ("Document Required" to "दस्तावेज़ आवश्यक"),
+            "on_hold" to ("On Hold" to "होल्ड पर"),
             "completed" to ("Completed" to "पूर्ण"),
+            "rejected" to ("Rejected" to "अस्वीकृत"),
             "cancelled" to ("Cancelled" to "रद्द")
         )
     }
@@ -256,7 +285,7 @@ fun MyOrdersScreen(
                 val filtered = if (selectedStatusFilter == "all") {
                     ordersState.data
                 } else {
-                    ordersState.data.filter { it.status == selectedStatusFilter }
+                    ordersState.data.filter { OrderStatusType.matchesFilter(it.status, selectedStatusFilter) }
                 }
 
                 if (filtered.isEmpty()) {
@@ -512,7 +541,8 @@ private fun CompactOrderProgressionStrip(
     status: String,
     isHindi: Boolean
 ) {
-    if (status == "cancelled") {
+    val canonical = OrderStatusType.fromKey(status)
+    if (canonical == OrderStatusType.CANCELLED || canonical == OrderStatusType.REJECTED) {
         Surface(
             color = StatusErrorRed.copy(alpha = 0.12f),
             shape = RoundedCornerShape(10.dp)
@@ -531,7 +561,11 @@ private fun CompactOrderProgressionStrip(
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = if (isHindi) "यह ऑर्डर रद्द कर दिया गया है" else "Order Cancelled",
+                    text = if (canonical == OrderStatusType.REJECTED) {
+                        if (isHindi) "यह ऑर्डर अस्वीकृत (Rejected) है" else "Order Rejected"
+                    } else {
+                        if (isHindi) "यह ऑर्डर रद्द कर दिया गया है" else "Order Cancelled"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = StatusErrorRed
                 )
@@ -540,9 +574,12 @@ private fun CompactOrderProgressionStrip(
         return
     }
 
-    val activeStage = when (status) {
-        "completed" -> 3
-        "processing", "action_required" -> 2
+    val activeStage = when (canonical) {
+        OrderStatusType.COMPLETED -> 3
+        OrderStatusType.ACCEPTED,
+        OrderStatusType.PROCESSING,
+        OrderStatusType.DOCUMENT_REQUIRED,
+        OrderStatusType.ON_HOLD -> 2
         else -> 1
     }
 
@@ -643,9 +680,12 @@ fun OrderDetailScreen(
         status: String,
         paymentStatus: String,
         adminNotes: String,
-        deliveryFileUrl: String
+        deliveryFileUrl: String,
+        rejectionOrCancelReason: String
     ) -> Unit,
-    contactConfig: CenterContactConfig = CenterContactConfig()
+    contactConfig: CenterContactConfig = CenterContactConfig(),
+    onOpenDocumentUploadForOrder: (orderId: String, orderNumber: String) -> Unit = { _, _ -> },
+    onOpenDigitalReceiptFlow: (order: ServiceOrder, initialStep: Int) -> Unit = { _, _ -> }
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -654,16 +694,31 @@ fun OrderDetailScreen(
     var upiInput by remember(order.upiReference) { mutableStateOf(order.upiReference) }
 
     // Admin fulfillment state
-    var adminStatus by remember(order.status) { mutableStateOf(order.status) }
+    var adminStatus by remember(order.status) { mutableStateOf(OrderStatusType.fromKey(order.status).key) }
     var adminPaymentStatus by remember(order.paymentStatus) { mutableStateOf(order.paymentStatus) }
     var adminNotesInput by remember(order.adminNotes) { mutableStateOf(order.adminNotes) }
+    var adminReasonInput by remember(order.rejectionOrCancelReason) { mutableStateOf(order.rejectionOrCancelReason) }
     var adminDeliveryUrlInput by remember(order.deliveryFileUrl) { mutableStateOf(order.deliveryFileUrl) }
+
+    val canonicalOrderStatus = OrderStatusType.fromKey(order.status)
+    val historyEntries = remember(
+        order.status,
+        order.statusHistorySpec,
+        order.adminNotes,
+        order.rejectionOrCancelReason,
+        order.lastNotificationEventId,
+        order.lastNotificationSendStatus
+    ) {
+        order.parsedStatusHistory()
+    }
+    val historyFormatter = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(16.dp)
+            .testTag("order_detail_scroll_container"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(
@@ -688,7 +743,8 @@ fun OrderDetailScreen(
                     style = MaterialTheme.typography.titleLarge,
                     color = NeonOrange,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("order_detail_order_number")
                 )
                 Text(
                     text = order.serviceTitleSnapshot,
@@ -724,7 +780,8 @@ fun OrderDetailScreen(
                     Surface(
                         color = statusBadgeColor(order.status).copy(alpha = 0.16f),
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, statusBadgeColor(order.status))
+                        border = BorderStroke(1.dp, statusBadgeColor(order.status)),
+                        modifier = Modifier.testTag("order_detail_status_badge")
                     ) {
                         Text(
                             text = localizedOrderStatus(order.status, isHindi),
@@ -737,24 +794,33 @@ fun OrderDetailScreen(
                     }
                 }
 
-                val currentStepIndex = when (order.status) {
-                    "pending" -> 1
-                    "action_required" -> 2
-                    "processing" -> 3
-                    "completed" -> 4
-                    else -> 0
+                Text(
+                    text = if (isHindi) canonicalOrderStatus.defaultHeadlineHi else canonicalOrderStatus.defaultHeadlineEn,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                val currentStepIndex = when (canonicalOrderStatus) {
+                    OrderStatusType.ORDER_RECEIVED -> 1
+                    OrderStatusType.ACCEPTED,
+                    OrderStatusType.DOCUMENT_REQUIRED,
+                    OrderStatusType.ON_HOLD -> 2
+                    OrderStatusType.PROCESSING -> 3
+                    OrderStatusType.COMPLETED -> 4
+                    OrderStatusType.REJECTED,
+                    OrderStatusType.CANCELLED -> 0
                 }
 
                 TimelineStepRow(
                     stepNumber = 1,
-                    title = if (isHindi) "आवेदन प्राप्त हुआ" else "Order Submitted (${order.sourceChannel.uppercase()})",
+                    title = if (isHindi) "आवेदन प्राप्त हुआ" else "Order Received (${order.sourceChannel.uppercase()})",
                     subtitle = if (isHindi) "यूनिक आईडी: ${order.orderNumber}" else "Order ID: ${order.orderNumber}",
                     isCompleted = currentStepIndex >= 1,
                     isCurrent = currentStepIndex == 1
                 )
                 TimelineStepRow(
                     stepNumber = 2,
-                    title = if (isHindi) "भुगतान और दस्तावेज़ जाँच" else "UPI Payment & Document Verification",
+                    title = if (isHindi) "स्वीकृति, भुगतान और दस्तावेज़ जाँच" else "Acceptance, Payment & Document Check",
                     subtitle = localizedPaymentStatus(order.paymentStatus, isHindi),
                     isCompleted = order.paymentStatus == "verified" || currentStepIndex >= 3,
                     isCurrent = currentStepIndex == 2
@@ -774,8 +840,8 @@ fun OrderDetailScreen(
                     } else {
                         if (isHindi) "पूरा होने पर लिंक यहाँ दिखाई देगा" else "Download link appears here upon completion"
                     },
-                    isCompleted = order.status == "completed",
-                    isCurrent = order.status == "completed"
+                    isCompleted = canonicalOrderStatus == OrderStatusType.COMPLETED,
+                    isCurrent = canonicalOrderStatus == OrderStatusType.COMPLETED
                 )
             }
         }
@@ -842,10 +908,41 @@ fun OrderDetailScreen(
             }
         }
 
-        // 3. Admin Remarks (if any)
+        // 3a. Rejection / Cancellation / Hold Reason (if any)
+        if (order.rejectionOrCancelReason.isNotBlank()) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("order_rejection_reason_card"),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = StatusErrorRed.copy(alpha = 0.12f)
+                ),
+                border = BorderStroke(1.dp, StatusErrorRed)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = if (isHindi) "अस्वीकृति / रद्दीकरण कारण (Reason)" else "Rejection / Cancellation / Hold Reason",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusErrorRed
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = order.rejectionOrCancelReason,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        // 3b. Admin Remarks / Update Note (if any)
         if (order.adminNotes.isNotBlank()) {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("order_admin_notes_card"),
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 border = BorderStroke(1.dp, NeonOrange)
@@ -862,6 +959,144 @@ fun OrderDetailScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                }
+            }
+        }
+
+        // 3c. Order Status & Update History Timeline
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("order_status_history_section"),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isHindi) "स्टेटस और अपडेट इतिहास" else "Order Status & Update History",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ElectricCyan
+                    )
+                    Text(
+                        text = "${historyEntries.size} update(s)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (order.lastNotificationSendStatus.isNotBlank() || order.lastNotificationSummary.isNotBlank()) {
+                    Surface(
+                        color = ElectricBlue.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("order_notification_status_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = ElectricCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (isHindi) {
+                                        "पुश नोटिफिकेशन स्थिति: ${order.lastNotificationSendStatus.ifBlank { "DELIVERED" }}"
+                                    } else {
+                                        "Push Notification Processing: ${order.lastNotificationSendStatus.ifBlank { "IN_APP_DELIVERED" }}"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ElectricCyan
+                                )
+                            }
+                            if (order.lastNotificationSummary.isNotBlank()) {
+                                Text(
+                                    text = order.lastNotificationSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (order.lastNotificationEventId.isNotBlank()) {
+                                Text(
+                                    text = "Event ID: ${order.lastNotificationEventId}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                historyEntries.forEachIndexed { idx, item ->
+                    val entryStatus = OrderStatusType.fromKey(item.statusKey)
+                    val timeLabel = if (item.timestampEpochMs > 0L) {
+                        historyFormatter.format(Date(item.timestampEpochMs))
+                    } else {
+                        if (isHindi) "हाल ही में" else "Just now"
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("order_history_entry_$idx")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isHindi) entryStatus.labelHi else entryStatus.labelEn,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = statusBadgeColor(entryStatus.key)
+                                )
+                                Text(
+                                    text = timeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (item.reason.isNotBlank()) {
+                                Text(
+                                    text = if (isHindi) "कारण: ${item.reason}" else "Reason: ${item.reason}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = StatusErrorRed
+                                )
+                            }
+                            if (item.note.isNotBlank()) {
+                                Text(
+                                    text = if (isHindi) "नोट: ${item.note}" else "Note: ${item.note}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -910,7 +1145,51 @@ fun OrderDetailScreen(
                     }
                 }
 
-                if (order.status in listOf("pending", "action_required") && order.paymentStatus != "verified") {
+                if (order.status !in listOf("completed", "rejected", "cancelled")) {
+                    val isDocRequired = canonicalOrderStatus == OrderStatusType.DOCUMENT_REQUIRED
+                    Surface(
+                        color = if (isDocRequired) NeonOrange.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, if (isDocRequired) NeonOrange else ElectricCyan.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (isDocRequired) {
+                                    if (isHindi) "⚠️ अतिरिक्त दस्तावेज़ आवश्यक है" else "⚠️ Additional Document Required for this Order"
+                                } else {
+                                    if (isHindi) "ऑर्डर के लिए दस्तावेज़ अपलोड या बदलें" else "Upload or Replace Document for this Order"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDocRequired) NeonOrange else ElectricCyan
+                            )
+                            Button(
+                                onClick = { onOpenDocumentUploadForOrder(order.id, order.orderNumber) },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isDocRequired) NeonOrange else ElectricBlue,
+                                    contentColor = if (isDocRequired) Color.Black else Color.White
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("order_detail_upload_document_button")
+                            ) {
+                                Text(
+                                    text = if (isHindi) "दस्तावेज़ अपलोड / बदलें" else "Upload / Replace Document",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (order.status in listOf("pending", "order_received", "accepted", "action_required", "document_required", "on_hold") &&
+                    order.paymentStatus != "verified"
+                ) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                     DynamicUpiQrAndPayCard(
                         amountInr = order.priceSnapshot.coerceAtLeast(10L),
@@ -995,6 +1274,52 @@ fun OrderDetailScreen(
                     )
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onOpenDigitalReceiptFlow(order, 8) },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, ElectricCyan),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("order_detail_digital_receipt_flow_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ReceiptLong,
+                            contentDescription = null,
+                            tint = ElectricCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isHindi) "डिजिटल रसीद (PDF)" else "Digital Receipt",
+                            fontWeight = FontWeight.Bold,
+                            color = ElectricCyan,
+                            maxLines = 1
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { onOpenDigitalReceiptFlow(order, 10) },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, ElectricBlue),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("order_detail_receipt_options_button")
+                    ) {
+                        Text(
+                            text = if (isHindi) "रसीद विकल्प" else "Receipt Options",
+                            fontWeight = FontWeight.Bold,
+                            color = ElectricCyan,
+                            maxLines = 1
+                        )
+                    }
+                }
+
                 Button(
                     onClick = {
                         val waUrl = WhatsAppOrderHelper.buildConfirmedOrderWhatsAppUrl(
@@ -1030,7 +1355,7 @@ fun OrderDetailScreen(
                     )
                 }
 
-                if (order.status == "pending") {
+                if (order.status in listOf("pending", "order_received")) {
                     OutlinedButton(
                         onClick = { onCancelOrder(order.id) },
                         shape = RoundedCornerShape(12.dp),
@@ -1060,6 +1385,22 @@ fun OrderDetailScreen(
 
         // 5. Authorized Admin Fulfillment Controls
         if (isAdmin) {
+            val selectedAdminStatusType = OrderStatusType.fromKey(adminStatus)
+            val statusWillChange = selectedAdminStatusType != canonicalOrderStatus
+            val (previewNotifTitle, previewNotifBody) = remember(
+                order,
+                adminStatus,
+                adminNotesInput,
+                adminReasonInput
+            ) {
+                OrderStatusNotificationBuilder.buildTitleAndMessage(
+                    order = order,
+                    newStatusKey = adminStatus,
+                    adminNotes = adminNotesInput,
+                    rejectionOrCancelReason = adminReasonInput
+                )
+            }
+
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -1085,25 +1426,73 @@ fun OrderDetailScreen(
                     }
 
                     Text(
-                        text = "Order Status:",
+                        text = if (isHindi) "ऑर्डर स्टेटस चुनें (8 समर्थित स्थितियाँ):" else "Order Status (All 8 Supported Statuses):",
                         style = MaterialTheme.typography.labelLarge
                     )
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("pending", "processing", "action_required", "completed", "cancelled").forEach { st ->
+                        OrderStatusType.entries.forEach { st ->
+                            val isSelected = selectedAdminStatusType == st
                             FilterChip(
-                                selected = adminStatus == st,
-                                onClick = { adminStatus = st },
+                                selected = isSelected,
+                                onClick = { adminStatus = st.key },
                                 label = {
                                     Text(
-                                        text = st.uppercase(),
+                                        text = st.labelEn,
                                         maxLines = 1,
                                         softWrap = false
                                     )
-                                }
+                                },
+                                modifier = Modifier.testTag("admin_order_status_chip_${st.key}")
                             )
+                        }
+                    }
+
+                    // Automatic Customer Push Notification Preview Banner
+                    Surface(
+                        color = if (statusWillChange) {
+                            ElectricBlue.copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (statusWillChange) ElectricCyan else MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_auto_notif_preview_banner")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = if (statusWillChange) {
+                                    "Automatic Push Notification -> Customer (${order.customerName.ifBlank { order.userId }})"
+                                } else {
+                                    "Status Unchanged (${selectedAdminStatusType.labelEn}) — No Duplicate Notification Will Be Sent"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (statusWillChange) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (statusWillChange) {
+                                Text(
+                                    text = previewNotifTitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = previewNotifBody,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
 
@@ -1125,7 +1514,8 @@ fun OrderDetailScreen(
                                         maxLines = 1,
                                         softWrap = false
                                     )
-                                }
+                                },
+                                modifier = Modifier.testTag("admin_payment_status_chip_$pst")
                             )
                         }
                     }
@@ -1133,8 +1523,27 @@ fun OrderDetailScreen(
                     OutlinedTextField(
                         value = adminNotesInput,
                         onValueChange = { adminNotesInput = it },
-                        label = { Text("Admin Remarks / Customer Instructions") },
-                        modifier = Modifier.fillMaxWidth()
+                        label = { Text("Custom Update Note / Admin Remarks (Optional)") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_order_notes_input")
+                    )
+
+                    OutlinedTextField(
+                        value = adminReasonInput,
+                        onValueChange = { adminReasonInput = it },
+                        label = {
+                            Text(
+                                if (selectedAdminStatusType.requiresReason) {
+                                    "Rejection / Cancellation Reason (Recommended)"
+                                } else {
+                                    "Rejection / Cancellation / Hold Reason (Optional)"
+                                }
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_order_reason_input")
                     )
 
                     OutlinedTextField(
@@ -1142,7 +1551,9 @@ fun OrderDetailScreen(
                         onValueChange = { adminDeliveryUrlInput = it },
                         label = { Text("Final Completed Document HTTPS URL") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_order_delivery_url_input")
                     )
 
                     Button(
@@ -1152,7 +1563,8 @@ fun OrderDetailScreen(
                                 adminStatus,
                                 adminPaymentStatus,
                                 adminNotesInput,
-                                adminDeliveryUrlInput
+                                adminDeliveryUrlInput,
+                                adminReasonInput
                             )
                         },
                         shape = RoundedCornerShape(12.dp),
@@ -1247,25 +1659,37 @@ fun ProfileAndHelpScreen(
     onUpdateContactConfig: (CenterContactConfig) -> Unit = {},
     onOpenAuthOptions: () -> Unit = {},
     onGoogleAdminLoginAndOpenPanel: () -> Unit = {},
-    onOpenAdminDashboard: () -> Unit = {}
+    onOpenAdminDashboard: () -> Unit = {},
+    notificationPreferencesState: com.example.data.model.CustomerNotificationPreferencesState = com.example.data.model.CustomerNotificationPreferencesState(),
+    onRequestOrOpenSystemNotificationPermission: () -> Unit = {},
+    onMasterNotificationsToggle: (Boolean) -> Unit = {},
+    onPromotionalNotificationsToggle: (Boolean) -> Unit = {},
+    onTopicSubscriptionToggle: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
-    var nameInput by remember(userProfile, userDisplayName) {
-        mutableStateOf(userProfile?.name?.ifBlank { userDisplayName ?: "" } ?: (userDisplayName ?: ""))
+    val initialName = remember(userProfile, userDisplayName) {
+        userProfile?.name?.ifBlank { userDisplayName ?: "" } ?: (userDisplayName ?: "")
     }
-    var phoneInput by remember(userProfile) {
-        mutableStateOf(userProfile?.phone ?: "")
+    val initialPhone = remember(userProfile) {
+        userProfile?.phone ?: ""
     }
-    var addressInput by remember(userProfile) {
-        mutableStateOf(userProfile?.address ?: "Kateya, Gopalganj, Bihar")
+    val initialAddress = remember(userProfile) {
+        userProfile?.address?.ifBlank { "Kateya, Gopalganj, Bihar" } ?: "Kateya, Gopalganj, Bihar"
     }
+
+    var nameInput by remember(initialName) { mutableStateOf(initialName) }
+    var phoneInput by remember(initialPhone) { mutableStateOf(initialPhone) }
+    var addressInput by remember(initialAddress) { mutableStateOf(initialAddress) }
     var profileValidationMessage by remember { mutableStateOf<String?>(null) }
+    var profileSavedConfirmation by remember { mutableStateOf<String?>(null) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showHelpSupportDialog by remember { mutableStateOf(false) }
     var isEditingSocialLinks by remember { mutableStateOf(false) }
 
     var whatsappInput by remember(contactConfig) { mutableStateOf(contactConfig.whatsappNumber) }
     var directPhoneInput by remember(contactConfig) { mutableStateOf(contactConfig.phoneNumber) }
     var emailInput by remember(contactConfig) { mutableStateOf(contactConfig.email) }
+    var locationInput by remember(contactConfig) { mutableStateOf(contactConfig.location) }
     var instagramInput by remember(contactConfig) { mutableStateOf(contactConfig.instagramUrl) }
     var facebookInput by remember(contactConfig) { mutableStateOf(contactConfig.facebookUrl) }
     var youtubeInput by remember(contactConfig) { mutableStateOf(contactConfig.youtubeUrl) }
@@ -1279,47 +1703,174 @@ fun ProfileAndHelpScreen(
             ?: "A"
     }
 
+    // Show a Verified status badge only when verification has actually been confirmed
+    val isAccountVerified = remember(isAdmin, userEmail, userProfile) {
+        isAdmin ||
+            !userEmail.isNullOrBlank() ||
+            (!userProfile?.userId.isNullOrBlank() && userProfile?.phone?.filter { it.isDigit() }?.length == 10)
+    }
+
+    val hasUnsavedProfileChanges = remember(nameInput, phoneInput, addressInput, initialName, initialPhone, initialAddress) {
+        nameInput.trim() != initialName.trim() ||
+            phoneInput.trim() != initialPhone.trim() ||
+            addressInput.trim() != initialAddress.trim()
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompactNarrow = maxWidth < 360.dp
+        val showHeadingIllustration = maxWidth >= 340.dp
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .testTag("profile_and_help_screen"),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = if (isHindi) "प्रोफ़ाइल और सहायता केंद्र" else "Profile & Help",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = if (isHindi) {
-                        "अपना खाता विवरण, व्हाट्सएप नंबर, सोशल मीडिया लिंक और सहायता संपर्क प्रबंधित करें।"
-                    } else {
-                        "Manage your account details, WhatsApp contact, social media links, and preferences."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            // 1. Profile & Help Heading with subtle blue-purple decorative profile illustration
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profile_help_heading_section"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = buildAnnotatedString {
+                            if (isHindi) {
+                                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
+                                    append("प्रोफ़ाइल और ")
+                                }
+                                withStyle(
+                                    SpanStyle(
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(ElectricCyan, ElectricBlueBright, LuminousPurple)
+                                        ),
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                ) {
+                                    append("सहायता")
+                                }
+                            } else {
+                                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
+                                    append("Profile & ")
+                                }
+                                withStyle(
+                                    SpanStyle(
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(ElectricCyan, ElectricBlueBright, LuminousPurple)
+                                        ),
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                ) {
+                                    append("Help")
+                                }
+                            }
+                        },
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = if (isHindi) {
+                            "अपना खाता विवरण, व्हाट्सएप संपर्क, सोशल मीडिया लिंक और प्राथमिकताएं प्रबंधित करें।"
+                        } else {
+                            "Manage your account details, WhatsApp contact, social media links, and preferences."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
+
+                if (showHeadingIllustration) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(68.dp)
+                            .testTag("profile_decorative_illustration"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(64.dp),
+                            shape = CircleShape,
+                            color = Color(0xFF0A162E),
+                            border = BorderStroke(
+                                width = 1.6.dp,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(ElectricCyan, ElectricBlueBright, LuminousPurple)
+                                )
+                            )
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.radialGradient(
+                                            colors = listOf(
+                                                VividViolet.copy(alpha = 0.42f),
+                                                ElectricBlue.copy(alpha = 0.28f),
+                                                Color.Transparent
+                                            )
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = null,
+                                    tint = Color(0xFF93C5FD),
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(24.dp),
+                            shape = CircleShape,
+                            color = ElectricBlue,
+                            border = BorderStroke(1.dp, ElectricCyan)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
-            // 0. Connect With Me (WhatsApp, Phone, Email) & Social Media Profile Links
+            // 2. Business Contact Card (WhatsApp, Call Now, Email)
             ConnectWithMeCard(
                 contactConfig = contactConfig,
                 isHindi = isHindi,
-                showSocialLinks = true,
+                showSocialLinks = false,
                 onEditContactsClick = if (isAdmin) ({ isEditingSocialLinks = !isEditingSocialLinks }) else null
             )
 
+            // Admin-only Contact & Social Media Editor
             AnimatedVisibility(visible = isAdmin && isEditingSocialLinks) {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    border = BorderStroke(1.dp, NeonOrange.copy(alpha = 0.65f))
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_contact_social_editor_card"),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = glassCardContainerColor(alpha = 0.90f)),
+                    border = BorderStroke(
+                        width = 1.2.dp,
+                        brush = glassSpecularBorderBrush(
+                            primaryAccent = ElectricCyan,
+                            secondaryAccent = NeonOrange
+                        )
+                    )
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -1330,7 +1881,7 @@ fun ProfileAndHelpScreen(
                             else "Customize Connect & Social Media Links",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = NeonOrange
+                            color = ElectricCyan
                         )
 
                         OutlinedTextField(
@@ -1350,7 +1901,9 @@ fun ProfileAndHelpScreen(
                             label = { Text(if (isHindi) "कॉलिंग नंबर (Phone Number)" else "Phone Call Number") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("edit_phone_number_input")
                         )
 
                         OutlinedTextField(
@@ -1359,7 +1912,20 @@ fun ProfileAndHelpScreen(
                             label = { Text(if (isHindi) "संपर्क ईमेल (Email)" else "Official Contact Email") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("edit_email_input")
+                        )
+
+                        OutlinedTextField(
+                            value = locationInput,
+                            onValueChange = { locationInput = it },
+                            label = { Text(if (isHindi) "सेंटर का पता (Business Address)" else "Business Address") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("edit_business_address_input")
                         )
 
                         OutlinedTextField(
@@ -1368,7 +1934,9 @@ fun ProfileAndHelpScreen(
                             label = { Text("Instagram Profile URL") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("edit_instagram_url_input")
                         )
 
                         OutlinedTextField(
@@ -1377,7 +1945,9 @@ fun ProfileAndHelpScreen(
                             label = { Text("Facebook Profile URL") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("edit_facebook_url_input")
                         )
 
                         OutlinedTextField(
@@ -1386,7 +1956,9 @@ fun ProfileAndHelpScreen(
                             label = { Text("YouTube Channel URL") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("edit_youtube_url_input")
                         )
 
                         OutlinedTextField(
@@ -1395,7 +1967,9 @@ fun ProfileAndHelpScreen(
                             label = { Text("Telegram Channel / Profile URL") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("edit_telegram_url_input")
                         )
 
                         OutlinedTextField(
@@ -1416,102 +1990,199 @@ fun ProfileAndHelpScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        Button(
-                            onClick = {
-                                onUpdateContactConfig(
-                                    contactConfig.copy(
-                                        whatsappNumber = whatsappInput.trim().ifBlank { "9876543210" },
-                                        phoneNumber = directPhoneInput.trim().ifBlank { "9876543210" },
-                                        email = emailInput.trim().ifBlank { "adityakty77@gmail.com" },
-                                        instagramUrl = instagramInput.trim(),
-                                        facebookUrl = facebookInput.trim(),
-                                        youtubeUrl = youtubeInput.trim(),
-                                        telegramUrl = telegramInput.trim(),
-                                        githubUrl = githubInput.trim(),
-                                        websiteUrl = websiteInput.trim()
-                                    )
-                                )
-                                isEditingSocialLinks = false
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .bounceClick()
-                                .testTag("save_connect_links_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(imageVector = Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(if (isHindi) "संपर्क और सोशल लिंक सेव करें" else "Save Contact & Social Links")
+                            OutlinedButton(
+                                onClick = {
+                                    whatsappInput = contactConfig.whatsappNumber
+                                    directPhoneInput = contactConfig.phoneNumber
+                                    emailInput = contactConfig.email
+                                    locationInput = contactConfig.location
+                                    instagramInput = contactConfig.instagramUrl
+                                    facebookInput = contactConfig.facebookUrl
+                                    youtubeInput = contactConfig.youtubeUrl
+                                    telegramInput = contactConfig.telegramUrl
+                                    githubInput = contactConfig.githubUrl
+                                    websiteInput = contactConfig.websiteUrl
+                                    isEditingSocialLinks = false
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("cancel_connect_links_button")
+                            ) {
+                                Text(if (isHindi) "रद्द करें" else "Cancel")
+                            }
+
+                            Button(
+                                onClick = {
+                                    onUpdateContactConfig(
+                                        contactConfig.copy(
+                                            whatsappNumber = whatsappInput.trim().ifBlank { "9876543210" },
+                                            phoneNumber = directPhoneInput.trim().ifBlank { "9876543210" },
+                                            email = emailInput.trim().ifBlank { "adityakty77@gmail.com" },
+                                            location = locationInput.trim().ifBlank { contactConfig.location },
+                                            instagramUrl = instagramInput.trim(),
+                                            facebookUrl = facebookInput.trim(),
+                                            youtubeUrl = youtubeInput.trim(),
+                                            telegramUrl = telegramInput.trim(),
+                                            githubUrl = githubInput.trim(),
+                                            websiteUrl = websiteInput.trim()
+                                        )
+                                    )
+                                    isEditingSocialLinks = false
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1.4f)
+                                    .height(48.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .bounceClick()
+                                    .testTag("save_connect_links_button")
+                            ) {
+                                Icon(imageVector = Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isHindi) "सेव करें" else "Save Links",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // 1. Compact Account Header + Profile Editing Card
+            // 3. Dedicated Social Media & Official Profiles Card
+            SocialMediaOfficialProfilesCard(
+                contactConfig = contactConfig,
+                isHindi = isHindi
+            )
+
+            // 4. Unified Customer Account & Preferences Card (matching the reference image)
             Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("customer_account_card"),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF071226).copy(alpha = 0.94f)),
+                border = BorderStroke(
+                    width = 1.4.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            ElectricCyan,
+                            ElectricBlueBright,
+                            LuminousPurple
+                        )
+                    )
+                )
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier
+                        .background(
+                            glassSurfaceOverlayBrush(
+                                topHighlightAlpha = 0.08f,
+                                accentTint = ElectricBlue,
+                                accentAlpha = 0.11f
+                            )
+                        )
+                        .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    // Header: Customer Account + Verified badge
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
                             shape = CircleShape,
-                            border = BorderStroke(1.dp, NeonOrange),
-                            modifier = Modifier.size(48.dp)
+                            color = Color.Transparent,
+                            border = BorderStroke(1.2.dp, ElectricCyan.copy(alpha = 0.75f)),
+                            modifier = Modifier.size(46.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = displayInitial,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = NeonOrange,
-                                    fontWeight = FontWeight.Bold
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(ElectricBlue, VividViolet)
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
                         }
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = nameInput.ifBlank {
-                                    if (isHindi) "ग्राहक प्रोफ़ाइल" else "Customer Account"
-                                },
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                text = if (isHindi) "ग्राहक खाता (Customer Account)" else "Customer Account",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = userEmail ?: "Signed-In Account",
+                                text = if (isHindi) {
+                                    "आपकी खाता जानकारी और बुनियादी विवरण।"
+                                } else {
+                                    "Your account information and basic details."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = Color(0xFF94A3B8),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (!userEmail.isNullOrBlank()) {
+                                Text(
+                                    text = userEmail,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ElectricCyan,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
-                        Surface(
-                            color = if (isAdmin) MaterialTheme.colorScheme.primaryContainer
-                            else StatusVerifiedGreen.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            Text(
-                                text = if (isAdmin) "Admin" else if (isHindi) "सत्यापित" else "Verified",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isAdmin) NeonOrange else StatusVerifiedGreen,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
+                        if (isAccountVerified) {
+                            Surface(
+                                color = StatusVerifiedGreen.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, StatusVerifiedGreen.copy(alpha = 0.65f)),
+                                modifier = Modifier.testTag("account_verified_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.VerifiedUser,
+                                        contentDescription = null,
+                                        tint = StatusVerifiedGreen,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (isHindi) "सत्यापित ✓" else "Verified ✓",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = StatusVerifiedGreen,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -1545,403 +2216,512 @@ fun ProfileAndHelpScreen(
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+                    // Rounded dark inner table for Full Name, 10-Digit Mobile Number, and Address/Locality
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF09152B),
+                        border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.28f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CustomerAccountEditableFieldRow(
+                                icon = Icons.Default.Person,
+                                label = if (isHindi) "आपका पूरा नाम (Full Name)" else "Full Name",
+                                value = nameInput,
+                                onValueChange = {
+                                    nameInput = it
+                                    profileValidationMessage = null
+                                    profileSavedConfirmation = null
+                                },
+                                testTag = "profile_name_input"
+                            )
 
-                    OutlinedTextField(
-                        value = nameInput,
-                        onValueChange = {
-                            nameInput = it
-                            profileValidationMessage = null
-                        },
-                        label = { Text(if (isHindi) "आपका पूरा नाम" else "Full Name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_name_input")
-                    )
+                            HorizontalDivider(color = ElectricBlueBright.copy(alpha = 0.16f))
 
-                    OutlinedTextField(
-                        value = phoneInput,
-                        onValueChange = {
-                            phoneInput = it.filter { ch -> ch.isDigit() }.take(10)
-                            profileValidationMessage = null
-                        },
-                        label = { Text(if (isHindi) "10-अंकीय मोबाइल नंबर" else "10-Digit Mobile Number") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_phone_input")
-                    )
+                            CustomerAccountEditableFieldRow(
+                                icon = Icons.Default.Phone,
+                                label = if (isHindi) "10-अंकीय मोबाइल नंबर" else "10-Digit Mobile Number",
+                                value = phoneInput,
+                                onValueChange = {
+                                    phoneInput = it.filter { ch -> ch.isDigit() }.take(10)
+                                    profileValidationMessage = null
+                                    profileSavedConfirmation = null
+                                },
+                                testTag = "profile_phone_input"
+                            )
 
-                    OutlinedTextField(
-                        value = addressInput,
-                        onValueChange = {
-                            addressInput = it
-                            profileValidationMessage = null
-                        },
-                        label = { Text(if (isHindi) "पता (कटेया, गोपालगंज, बिहार)" else "Address / Locality (Kateya, Bihar)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_address_input")
-                    )
+                            HorizontalDivider(color = ElectricBlueBright.copy(alpha = 0.16f))
+
+                            CustomerAccountEditableFieldRow(
+                                icon = Icons.Default.LocationOn,
+                                label = if (isHindi) "पता (कटेया, गोपालगंज, बिहार)" else "Address / Locality (Kateya, Bihar)",
+                                value = addressInput,
+                                onValueChange = {
+                                    addressInput = it
+                                    profileValidationMessage = null
+                                    profileSavedConfirmation = null
+                                },
+                                testTag = "profile_address_input"
+                            )
+                        }
+                    }
 
                     if (profileValidationMessage != null) {
                         Text(
                             text = profileValidationMessage!!,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("profile_validation_error_text")
                         )
                     }
 
-                    Button(
-                        onClick = {
-                            if (nameInput.trim().length < 2) {
-                                profileValidationMessage = if (isHindi) {
-                                    "कृपया कम से कम 2 अक्षरों का नाम लिखें।"
-                                } else {
-                                    "Please enter your full name (at least 2 characters)."
-                                }
-                                return@Button
-                            }
-                            if (phoneInput.isNotBlank() && phoneInput.length != 10) {
-                                profileValidationMessage = if (isHindi) {
-                                    "कृपया वैध 10-अंकीय मोबाइल नंबर लिखें।"
-                                } else {
-                                    "Please enter a valid 10-digit mobile number."
-                                }
-                                return@Button
-                            }
-                            onSaveProfile(
-                                nameInput.trim(),
-                                phoneInput.trim(),
-                                addressInput.trim(),
-                                if (isHindi) "hi" else "en"
-                            )
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .minimumInteractiveComponentSize()
-                            .testTag("save_profile_button"),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Save,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                    if (profileSavedConfirmation != null) {
                         Text(
-                            text = if (isHindi) "प्रोफ़ाइल सेव करें" else "Save Profile",
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false
+                            text = profileSavedConfirmation!!,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = StatusVerifiedGreen,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("profile_saved_confirmation_text")
                         )
                     }
-                }
-            }
-
-            // 2. Grouped Preferences Card (Language, Appearance & Accessibility)
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = if (isHindi) "भाषा, थीम और एक्सेसिबिलिटी" else "Preferences & Accessibility",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Language,
-                                contentDescription = null,
-                                tint = NeonOrange
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
+                        if (hasUnsavedProfileChanges) {
+                            OutlinedButton(
+                                onClick = {
+                                    nameInput = initialName
+                                    phoneInput = initialPhone
+                                    addressInput = initialAddress
+                                    profileValidationMessage = null
+                                    profileSavedConfirmation = null
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("cancel_profile_edits_button"),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
                                 Text(
-                                    text = if (isHindi) "ऐप की भाषा" else "App Language",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Text(
-                                    text = if (isHindi) "हिंदी (Hindi)" else "English",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = if (isHindi) "रीसेट करें" else "Reset",
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
-                        OutlinedButton(
-                            onClick = onToggleLanguage,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+
+                        Button(
+                            onClick = {
+                                if (nameInput.trim().length < 2) {
+                                    profileValidationMessage = if (isHindi) {
+                                        "कृपया कम से कम 2 अक्षरों का नाम लिखें।"
+                                    } else {
+                                        "Please enter your full name (at least 2 characters)."
+                                    }
+                                    profileSavedConfirmation = null
+                                    return@Button
+                                }
+                                if (phoneInput.isNotBlank() && phoneInput.length != 10) {
+                                    profileValidationMessage = if (isHindi) {
+                                        "कृपया वैध 10-अंकीय मोबाइल नंबर लिखें।"
+                                    } else {
+                                        "Please enter a valid 10-digit mobile number."
+                                    }
+                                    profileSavedConfirmation = null
+                                    return@Button
+                                }
+                                profileValidationMessage = null
+                                onSaveProfile(
+                                    nameInput.trim(),
+                                    phoneInput.trim(),
+                                    addressInput.trim(),
+                                    if (isHindi) "hi" else "en"
+                                )
+                                profileSavedConfirmation = if (isHindi) {
+                                    "प्रोफ़ाइल सफलतापूर्वक सेव की गई।"
+                                } else {
+                                    "Profile saved successfully."
+                                }
+                            },
                             modifier = Modifier
+                                .weight(1.5f)
+                                .height(48.dp)
                                 .minimumInteractiveComponentSize()
-                                .testTag("profile_language_toggle_button")
+                                .bounceClick()
+                                .testTag("save_profile_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ElectricBlue,
+                                contentColor = Color.White
+                            )
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.Save,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (isHindi) "English" else "हिंदी",
+                                text = if (isHindi) "प्रोफ़ाइल सेव करें" else "Save Profile",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false
                             )
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    // 5. 2x2 Preferences Grid inside the card (matching the reference image)
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("preferences_card")
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DarkMode,
-                                contentDescription = null,
-                                tint = ElectricCyan
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = if (isHindi) "डार्क थीम (Obsidian Dark)" else "Obsidian Dark Theme",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Text(
-                                    text = if (isDarkTheme) "Obsidian Black & Neon Orange" else "Daylight Blue & White",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        val useTwoColumns = maxWidth >= 310.dp
+
+                        val appLanguageTile: @Composable (Modifier) -> Unit = { tileModifier ->
+                            Surface(
+                                modifier = tileModifier
+                                    .height(64.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .bounceClick(scaleDown = 0.97f)
+                                    .clickable(onClick = onToggleLanguage)
+                                    .testTag("profile_language_toggle_button"),
+                                color = Color(0xFF0A162E),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.35f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = ElectricBlue.copy(alpha = 0.25f),
+                                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.5f)),
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Settings,
+                                                    contentDescription = null,
+                                                    tint = ElectricCyan,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (isHindi) "ऐप की भाषा" else "App Language",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "हिंदी / English",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF94A3B8),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = Color(0xFF94A3B8),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
-                        Switch(
-                            checked = isDarkTheme,
-                            onCheckedChange = { onToggleTheme() },
-                            modifier = Modifier.testTag("theme_mode_switch")
-                        )
+
+                        val darkThemeTile: @Composable (Modifier) -> Unit = { tileModifier ->
+                            Surface(
+                                modifier = tileModifier.height(64.dp),
+                                color = Color(0xFF0A162E),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, LuminousPurple.copy(alpha = 0.38f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = VividViolet.copy(alpha = 0.25f),
+                                            border = BorderStroke(1.dp, LuminousPurple.copy(alpha = 0.5f)),
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.DarkMode,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFFC4B5FD),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (isHindi) "डार्क थीम" else "Dark Theme",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (isDarkTheme) "Neon Blue & Purple" else "Daylight Blue",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF94A3B8),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Switch(
+                                        checked = isDarkTheme,
+                                        onCheckedChange = { onToggleTheme() },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.White,
+                                            checkedTrackColor = LuminousPurple,
+                                            uncheckedThumbColor = Color.White,
+                                            uncheckedTrackColor = Color(0xFF334155)
+                                        ),
+                                        modifier = Modifier.testTag("theme_mode_switch")
+                                    )
+                                }
+                            }
+                        }
+
+                        val privacyDataTile: @Composable (Modifier) -> Unit = { tileModifier ->
+                            Surface(
+                                modifier = tileModifier
+                                    .height(64.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .bounceClick(scaleDown = 0.97f)
+                                    .clickable { showPrivacyDialog = true }
+                                    .testTag("privacy_policy_button"),
+                                color = Color(0xFF0A162E),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.35f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = ElectricBlue.copy(alpha = 0.25f),
+                                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.5f)),
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.VerifiedUser,
+                                                    contentDescription = null,
+                                                    tint = ElectricCyan,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (isHindi) "गोपनीयता और डेटा" else "Privacy & Data",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (isHindi) "गोपनीयता सेटिंग्स" else "Manage app privacy settings",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF94A3B8),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = Color(0xFF94A3B8),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        val helpSupportTile: @Composable (Modifier) -> Unit = { tileModifier ->
+                            Surface(
+                                modifier = tileModifier
+                                    .height(64.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .bounceClick(scaleDown = 0.97f)
+                                    .clickable { showHelpSupportDialog = true }
+                                    .testTag("help_support_button"),
+                                color = Color(0xFF0A162E),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.35f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = ElectricBlue.copy(alpha = 0.25f),
+                                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.5f)),
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.HelpOutline,
+                                                    contentDescription = null,
+                                                    tint = ElectricCyan,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (isHindi) "सहायता और समर्थन" else "Help & Support",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (isHindi) "सामान्य प्रश्न, सहायता केंद्र" else "FAQs, Help Center",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF94A3B8),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = Color(0xFF94A3B8),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (useTwoColumns) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    appLanguageTile(Modifier.weight(1f))
+                                    darkThemeTile(Modifier.weight(1f))
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    privacyDataTile(Modifier.weight(1f))
+                                    helpSupportTile(Modifier.weight(1f))
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                appLanguageTile(Modifier.fillMaxWidth())
+                                darkThemeTile(Modifier.fillMaxWidth())
+                                privacyDataTile(Modifier.fillMaxWidth())
+                                helpSupportTile(Modifier.fillMaxWidth())
+                            }
+                        }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+                    // Quick Email Support action button
+                    OutlinedButton(
+                        onClick = {
+                            val cleanEmail = contactConfig.email.trim().ifBlank { "adityakty77@gmail.com" }
+                            launchExternalUriSafely(context, "mailto:$cleanEmail")
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("contact_email_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.AccessibilityNew,
+                            imageVector = Icons.Default.Phone,
                             contentDescription = null,
-                            tint = StatusVerifiedGreen
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isHindi) "स्पष्ट पठनीयता और टच कंट्रोल" else "Accessible Touch & Font Scaling",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = if (isHindi) {
-                                    "48dp बटन, हाई-कंट्रास्ट बॉर्डर और TalkBack लेबल सक्रिय हैं।"
-                                } else {
-                                    "48dp touch targets, high-contrast tokens, and TalkBack labels active."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isHindi) "ईमेल सहायता (${contactConfig.email.ifBlank { "adityakty77@gmail.com" }})"
+                            else "Email Support (${contactConfig.email.ifBlank { "adityakty77@gmail.com" }})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
 
-            // 3. Aditya Online Center Kateya Help Desk & Contact Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        com.example.ui.components.AdityaBrandEmblem(
-                            size = 36.dp,
-                            cornerRadius = 10.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = if (isHindi) "आदित्य ऑनलाइन सेंटर सहायता केंद्र" else "Aditya Online Center • Help Desk",
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                    }
+            // 5B. Push Notification & Topic Preferences Card
+            CustomerNotificationPreferencesCard(
+                isHindi = isHindi,
+                preferencesState = notificationPreferencesState,
+                onRequestOrOpenSystemPermission = onRequestOrOpenSystemNotificationPermission,
+                onMasterToggleChanged = onMasterNotificationsToggle,
+                onPromotionalToggleChanged = onPromotionalNotificationsToggle,
+                onTopicToggleChanged = onTopicSubscriptionToggle
+            )
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.LocationOn,
-                            contentDescription = null,
-                            tint = ElectricCyan,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isHindi) {
-                                "मुख्य बाज़ार, कटेया, जिला - गोपालगंज, बिहार (841437)"
-                            } else {
-                                "Main Market, Kateya, Dist. Gopalganj, Bihar — 841437"
-                            },
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Schedule,
-                            contentDescription = null,
-                            tint = NeonOrange,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isHindi) "समय: सुबह 8:00 बजे से शाम 8:00 बजे तक (सोमवार - शनिवार)"
-                            else "Hours: 8:00 AM – 8:00 PM (Mon – Sat)",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-
-                    if (isCompactNarrow) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    val intent = Intent(Intent.ACTION_SENDTO).apply {
-                                        data = Uri.parse("mailto:adityakty77@gmail.com")
-                                    }
-                                    try {
-                                        context.startActivity(intent)
-                                    } catch (_: Exception) {}
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("contact_email_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Phone,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isHindi) "ईमेल सहायता" else "Email Support",
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = { showPrivacyDialog = true },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("privacy_policy_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Policy,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isHindi) "गोपनीयता नीति" else "Privacy & Terms",
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    val intent = Intent(Intent.ACTION_SENDTO).apply {
-                                        data = Uri.parse("mailto:adityakty77@gmail.com")
-                                    }
-                                    try {
-                                        context.startActivity(intent)
-                                    } catch (_: Exception) {}
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("contact_email_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Phone,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isHindi) "ईमेल सहायता" else "Email Support",
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = { showPrivacyDialog = true },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("privacy_policy_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Policy,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isHindi) "गोपनीयता नीति" else "Privacy & Terms",
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. Sign Out Action
+            // 6. Sign Out Action
             OutlinedButton(
                 onClick = onSignOut,
                 modifier = Modifier
@@ -1972,8 +2752,9 @@ fun ProfileAndHelpScreen(
     if (showPrivacyDialog) {
         AlertDialog(
             onDismissRequest = { showPrivacyDialog = false },
+            modifier = Modifier.testTag("privacy_data_dialog"),
             title = {
-                Text(if (isHindi) "गोपनीयता नीति और शर्तें" else "Privacy Policy & Terms of Service")
+                Text(if (isHindi) "गोपनीयता नीति और डेटा सुरक्षा" else "Privacy & Data Controls")
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1992,29 +2773,147 @@ fun ProfileAndHelpScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showPrivacyDialog = false }) {
+                TextButton(
+                    onClick = { showPrivacyDialog = false },
+                    modifier = Modifier.testTag("privacy_dialog_close_button")
+                ) {
                     Text("OK")
+                }
+            }
+        )
+    }
+
+    if (showHelpSupportDialog) {
+        AlertDialog(
+            onDismissRequest = { showHelpSupportDialog = false },
+            modifier = Modifier.testTag("help_support_dialog"),
+            title = {
+                Text(
+                    if (isHindi) "आदित्य ऑनलाइन सेंटर • सहायता केंद्र"
+                    else "${contactConfig.centerName.ifBlank { "Aditya Online Center" }} • Help Desk"
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            tint = ElectricCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = contactConfig.location.ifBlank {
+                                "Main Market, Kateya, Dist. Gopalganj, Bihar — 841437"
+                            },
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Schedule,
+                            contentDescription = null,
+                            tint = NeonOrange,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = contactConfig.workingHours.ifBlank {
+                                "8:00 AM – 8:00 PM (Mon – Sat)"
+                            },
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Text(
+                        text = if (isHindi) {
+                            "व्हाट्सएप: +91 ${contactConfig.whatsappNumber.ifBlank { "उपलब्ध नहीं" }}\nईमेल: ${contactConfig.email.ifBlank { "उपलब्ध नहीं" }}"
+                        } else {
+                            "WhatsApp: +91 ${contactConfig.whatsappNumber.ifBlank { "Not configured" }}\nEmail: ${contactConfig.email.ifBlank { "Not configured" }}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showHelpSupportDialog = false },
+                    modifier = Modifier.testTag("help_dialog_close_button")
+                ) {
+                    Text(if (isHindi) "बंद करें" else "Close")
                 }
             }
         )
     }
 }
 
-private fun statusBadgeColor(status: String): Color = when (status) {
-    "completed" -> StatusVerifiedGreen
-    "processing" -> StatusProcessingBlue
-    "action_required" -> NeonOrange
-    "cancelled" -> StatusErrorRed
-    else -> StatusPendingAmber
+@Composable
+private fun CustomerAccountEditableFieldRow(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color(0xFF93C5FD),
+            modifier = Modifier.size(18.dp)
+        )
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label) },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = ElectricCyan.copy(alpha = 0.65f),
+                unfocusedBorderColor = ElectricBlueBright.copy(alpha = 0.22f),
+                focusedContainerColor = Color(0xFF061022),
+                unfocusedContainerColor = Color(0xFF061022)
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .testTag(testTag)
+        )
+        Surface(
+            shape = CircleShape,
+            color = ElectricBlue.copy(alpha = 0.25f),
+            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f)),
+            modifier = Modifier.size(28.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = null,
+                    tint = ElectricCyan,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+    }
 }
 
-private fun localizedOrderStatus(status: String, isHindi: Boolean): String = when (status) {
-    "pending" -> if (isHindi) "लंबित" else "Submitted"
-    "processing" -> if (isHindi) "प्रक्रिया में" else "In Progress"
-    "action_required" -> if (isHindi) "दस्तावेज़ आवश्यक" else "Action Needed"
-    "completed" -> if (isHindi) "पूर्ण" else "Completed"
-    "cancelled" -> if (isHindi) "रद्द" else "Cancelled"
-    else -> status.replaceFirstChar { it.uppercase() }
+private fun statusBadgeColor(status: String): Color = when (OrderStatusType.fromKey(status)) {
+    OrderStatusType.COMPLETED -> StatusVerifiedGreen
+    OrderStatusType.ACCEPTED -> ElectricCyan
+    OrderStatusType.PROCESSING -> StatusProcessingBlue
+    OrderStatusType.DOCUMENT_REQUIRED -> NeonOrange
+    OrderStatusType.ON_HOLD -> LuminousPurple
+    OrderStatusType.REJECTED, OrderStatusType.CANCELLED -> StatusErrorRed
+    OrderStatusType.ORDER_RECEIVED -> StatusPendingAmber
+}
+
+private fun localizedOrderStatus(status: String, isHindi: Boolean): String {
+    val st = OrderStatusType.fromKey(status)
+    return if (isHindi) st.labelHi else st.labelEn
 }
 
 private fun localizedPaymentStatus(paymentStatus: String, isHindi: Boolean): String = when (paymentStatus) {

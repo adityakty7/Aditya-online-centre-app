@@ -25,6 +25,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
@@ -51,11 +53,15 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -232,26 +238,6 @@ fun AmbientCyberGlassBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "ambient_aurora_bg")
-    val driftProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 10000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "aurora_drift"
-    )
-    val secondaryDrift by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 14000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "aurora_secondary_drift"
-    )
-
     val baseBg = MaterialTheme.colorScheme.background
 
     Box(
@@ -261,93 +247,37 @@ fun AmbientCyberGlassBackground(
             .drawBehind {
                 val w = size.width
                 val h = size.height
+                val maxDim = w.coerceAtLeast(h)
 
-                // Top-left Electric Blue & Luminous Cyan radial glow
+                // Static top-left Electric Blue & Luminous Cyan radial glow (drawn once, zero per-frame invalidation)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            ElectricBlue.copy(alpha = 0.26f),
-                            ElectricCyan.copy(alpha = 0.12f),
+                            ElectricBlue.copy(alpha = 0.24f),
+                            ElectricCyan.copy(alpha = 0.10f),
                             Color.Transparent
                         ),
-                        center = Offset(
-                            x = w * (0.16f + 0.14f * driftProgress),
-                            y = h * (0.10f + 0.06f * secondaryDrift)
-                        ),
-                        radius = w.coerceAtLeast(h) * 0.55f
+                        center = Offset(x = w * 0.22f, y = h * 0.12f),
+                        radius = maxDim * 0.52f
                     ),
-                    radius = w.coerceAtLeast(h) * 0.55f,
-                    center = Offset(
-                        x = w * (0.16f + 0.14f * driftProgress),
-                        y = h * (0.10f + 0.06f * secondaryDrift)
-                    )
+                    radius = maxDim * 0.52f,
+                    center = Offset(x = w * 0.22f, y = h * 0.12f)
                 )
 
-                // Mid-right Vivid Violet & Purple ambient lighting
+                // Static mid-right Vivid Violet & Purple ambient lighting
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            VividViolet.copy(alpha = 0.24f),
-                            LuminousPurple.copy(alpha = 0.11f),
+                            VividViolet.copy(alpha = 0.20f),
+                            LuminousPurple.copy(alpha = 0.09f),
                             Color.Transparent
                         ),
-                        center = Offset(
-                            x = w * (0.86f - 0.14f * driftProgress),
-                            y = h * (0.40f + 0.10f * driftProgress)
-                        ),
-                        radius = w.coerceAtLeast(h) * 0.52f
+                        center = Offset(x = w * 0.80f, y = h * 0.44f),
+                        radius = maxDim * 0.48f
                     ),
-                    radius = w.coerceAtLeast(h) * 0.52f,
-                    center = Offset(
-                        x = w * (0.86f - 0.14f * driftProgress),
-                        y = h * (0.40f + 0.10f * driftProgress)
-                    )
+                    radius = maxDim * 0.48f,
+                    center = Offset(x = w * 0.80f, y = h * 0.44f)
                 )
-
-                // Bottom-left Cyan & Electric Blue horizon pool
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            ElectricCyan.copy(alpha = 0.18f),
-                            ElectricBlueBright.copy(alpha = 0.10f),
-                            Color.Transparent
-                        ),
-                        center = Offset(
-                            x = w * (0.24f + 0.16f * secondaryDrift),
-                            y = h * (0.84f - 0.08f * driftProgress)
-                        ),
-                        radius = w.coerceAtLeast(h) * 0.48f
-                    ),
-                    radius = w.coerceAtLeast(h) * 0.48f,
-                    center = Offset(
-                        x = w * (0.24f + 0.16f * secondaryDrift),
-                        y = h * (0.84f - 0.08f * driftProgress)
-                    )
-                )
-
-                // Subtle futuristic matrix grid lines
-                val step = 68.dp.toPx()
-                val gridColor = ElectricBlueBright.copy(alpha = 0.03f)
-                var x = 0f
-                while (x < w) {
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(x, 0f),
-                        end = Offset(x, h),
-                        strokeWidth = 1f
-                    )
-                    x += step
-                }
-                var y = 0f
-                while (y < h) {
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(0f, y),
-                        end = Offset(w, y),
-                        strokeWidth = 1f
-                    )
-                    y += step
-                }
             }
     ) {
         content()
@@ -401,38 +331,12 @@ fun Glowing3DIconBadge(
 }
 
 /**
- * Adds a tactile spring-bounce scale animation when the user presses down on any interactive
- * card, chip, or button without intercepting its internal click handler.
+ * Lightweight pass-through modifier so touch events are never intercepted during LazyColumn scrolling.
  */
-fun Modifier.bounceClick(scaleDown: Float = 0.95f): Modifier = composed {
-    var isPressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) scaleDown else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "bounce_click_scale"
-    )
-    this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-        .pointerInput(Unit) {
-            while (true) {
-                awaitPointerEventScope {
-                    awaitFirstDown(requireUnconsumed = false)
-                    isPressed = true
-                    waitForUpOrCancellation()
-                    isPressed = false
-                }
-            }
-        }
-}
+fun Modifier.bounceClick(scaleDown: Float = 0.95f): Modifier = this
 
 /**
- * Animates a list/grid item into view with a smooth staggered upward slide + fade.
+ * Zero-delay container for list/grid items so LazyColumn scrolling remains instant and smooth.
  */
 @Composable
 fun StaggeredEntranceItem(
@@ -440,33 +344,7 @@ fun StaggeredEntranceItem(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        val staggerDelay = (index.coerceAtMost(8) * 35L)
-        if (staggerDelay > 0) delay(staggerDelay)
-        visible = true
-    }
-
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-        label = "stagger_alpha"
-    )
-    val translationY by animateFloatAsState(
-        targetValue = if (visible) 0f else 24f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "stagger_translation_y"
-    )
-
-    Box(
-        modifier = modifier.graphicsLayer {
-            this.alpha = alpha
-            this.translationY = translationY
-        }
-    ) {
+    Box(modifier = modifier) {
         content()
     }
 }
@@ -536,8 +414,10 @@ fun AdityaBrandEmblem(
 }
 
 /**
- * Glassmorphic "Connect With Me" & Social Media Profile Links card.
- * Displayed at the bottom of the Home screen, inside the Support/Profile screen, and inside the Quick Hub dialog.
+ * Glassmorphic Business Contact Card ("Connect With Me").
+ * Displays the existing business logo, real online/open status indicator, configured WhatsApp,
+ * support email, business address, admin-only Edit button, and 3 evenly sized action buttons
+ * (WhatsApp, Call Now, Email) that wrap gracefully on narrow screens.
  */
 @Composable
 fun ConnectWithMeCard(
@@ -545,21 +425,463 @@ fun ConnectWithMeCard(
     isHindi: Boolean,
     modifier: Modifier = Modifier,
     showSocialLinks: Boolean = true,
-    onEditContactsClick: (() -> Unit)? = null
+    onEditContactsClick: (() -> Unit)? = null,
+    onContactActionTriggered: ((actionType: String, targetUri: String) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    var missingContactMessage by remember(contactConfig) { mutableStateOf<String?>(null) }
+
+    val hasValidBusinessChannel = remember(contactConfig) {
+        contactConfig.normalizedWhatsAppPhone().isNotBlank() ||
+            contactConfig.normalizedDialPhone().isNotBlank() ||
+            contactConfig.email.isNotBlank()
+    }
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .testTag("connect_with_me_card"),
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = glassCardContainerColor(alpha = 0.86f)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF071226).copy(alpha = 0.94f)),
         border = BorderStroke(
-            width = 1.2.dp,
-            brush = glassSpecularBorderBrush(
-                primaryAccent = ElectricCyan,
-                secondaryAccent = VividViolet
+            width = 1.4.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    ElectricCyan,
+                    ElectricBlueBright,
+                    LuminousPurple
+                )
+            )
+        )
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    glassSurfaceOverlayBrush(
+                        topHighlightAlpha = 0.09f,
+                        accentTint = ElectricBlueBright,
+                        accentAlpha = 0.12f
+                    )
+                )
+                .padding(16.dp)
+        ) {
+            val isNarrowCard = maxWidth < 330.dp
+            val emblemSize = if (isNarrowCard) 54.dp else 68.dp
+
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    AdityaBrandEmblem(
+                        size = emblemSize,
+                        cornerRadius = 16.dp
+                    )
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (hasValidBusinessChannel) {
+                                    PulsingDotIndicator(color = StatusVerifiedGreen, dotSize = 8.dp)
+                                }
+                                Text(
+                                    text = if (isHindi) {
+                                        "मुझसे जुड़ें • ${contactConfig.centerName.ifBlank { "आदित्य ऑनलाइन सेंटर" }}"
+                                    } else {
+                                        "Connect With Me • ${contactConfig.centerName.ifBlank { "Aditya Online Center" }}"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (onEditContactsClick != null) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Surface(
+                                    onClick = onEditContactsClick,
+                                    shape = RoundedCornerShape(50),
+                                    color = VividViolet.copy(alpha = 0.24f),
+                                    border = BorderStroke(1.dp, LuminousPurple.copy(alpha = 0.75f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .bounceClick()
+                                        .testTag("edit_connect_details_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = null,
+                                            tint = ElectricCyan,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = if (isHindi) "बदलें" else "Edit",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (contactConfig.whatsappNumber.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Call,
+                                    contentDescription = null,
+                                    tint = NeonOrange,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "WhatsApp: +91 ${contactConfig.whatsappNumber.trim()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFE2E8F0),
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (contactConfig.email.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Email,
+                                    contentDescription = null,
+                                    tint = LuminousPurple,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = contactConfig.email.trim(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFCBD5E1),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (contactConfig.location.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.LocationOn,
+                                    contentDescription = null,
+                                    tint = ElectricCyan,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = contactConfig.location.trim(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF94A3B8),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (missingContactMessage != null) {
+                    Surface(
+                        color = NeonOrange.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, NeonOrange.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("contact_missing_feedback_text")
+                    ) {
+                        Text(
+                            text = missingContactMessage!!,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NeonOrange,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                val handleWhatsAppClick = {
+                    val rawDigits = contactConfig.whatsappNumber.filter { it.isDigit() }
+                    if (rawDigits.length < 10) {
+                        missingContactMessage = if (isHindi) {
+                            "व्हाट्सएप नंबर उपलब्ध नहीं है। कृपया एडमिन सेटिंग्स में नंबर जोड़ें।"
+                        } else {
+                            "WhatsApp number is not configured yet."
+                        }
+                    } else {
+                        missingContactMessage = null
+                        val url = WhatsAppOrderHelper.buildDirectChatUrl(contactConfig, isHindi)
+                        onContactActionTriggered?.invoke("whatsapp", url)
+                        launchExternalUriSafely(context, url)
+                    }
+                }
+
+                val handleCallClick = {
+                    val rawPhone = contactConfig.phoneNumber.ifBlank { contactConfig.whatsappNumber }.filter { it.isDigit() }
+                    if (rawPhone.length < 10) {
+                        missingContactMessage = if (isHindi) {
+                            "कॉलिंग नंबर उपलब्ध नहीं है।"
+                        } else {
+                            "Calling phone number is not configured yet."
+                        }
+                    } else {
+                        missingContactMessage = null
+                        val telUri = "tel:${contactConfig.normalizedDialPhone()}"
+                        onContactActionTriggered?.invoke("call", telUri)
+                        launchExternalUriSafely(context, telUri)
+                    }
+                }
+
+                val handleEmailClick = {
+                    val cleanEmail = contactConfig.email.trim()
+                    if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+                        missingContactMessage = if (isHindi) {
+                            "सहायता ईमेल पता उपलब्ध नहीं है।"
+                        } else {
+                            "Support email address is not configured yet."
+                        }
+                    } else {
+                        missingContactMessage = null
+                        val mailUri = "mailto:$cleanEmail"
+                        onContactActionTriggered?.invoke("email", mailUri)
+                        launchExternalUriSafely(context, mailUri)
+                    }
+                }
+
+                if (isNarrowCard) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BusinessContactActionButton(
+                                label = if (isHindi) "व्हाट्सएप" else "WhatsApp",
+                                subtitle = if (isHindi) "चैट करें" else "Chat Now",
+                                icon = Icons.AutoMirrored.Filled.Chat,
+                                gradientColors = listOf(Color(0xFF0A4D2E), Color(0xFF15803D)),
+                                accentColor = WhatsAppBrandGreen,
+                                testTag = "connect_whatsapp_button",
+                                onClick = handleWhatsAppClick,
+                                modifier = Modifier.weight(1f)
+                            )
+                            BusinessContactActionButton(
+                                label = if (isHindi) "कॉल करें" else "Call Now",
+                                subtitle = if (isHindi) "तुरंत कॉल" else "Tap to Call",
+                                icon = Icons.Default.Call,
+                                gradientColors = listOf(Color(0xFF0B3B75), Color(0xFF1D4ED8)),
+                                accentColor = ElectricCyan,
+                                testTag = "connect_call_button",
+                                onClick = handleCallClick,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        BusinessContactActionButton(
+                            label = if (isHindi) "ईमेल" else "Email",
+                            subtitle = if (isHindi) "मेल भेजें" else "Send Mail",
+                            icon = Icons.Default.Email,
+                            gradientColors = listOf(Color(0xFF4C1D95), Color(0xFF9333EA)),
+                            accentColor = LuminousPurple,
+                            testTag = "connect_email_button",
+                            onClick = handleEmailClick,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BusinessContactActionButton(
+                            label = if (isHindi) "व्हाट्सएप" else "WhatsApp",
+                            subtitle = if (isHindi) "चैट करें" else "Chat Now",
+                            icon = Icons.AutoMirrored.Filled.Chat,
+                            gradientColors = listOf(Color(0xFF0A4D2E), Color(0xFF15803D)),
+                            accentColor = WhatsAppBrandGreen,
+                            testTag = "connect_whatsapp_button",
+                            onClick = handleWhatsAppClick,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BusinessContactActionButton(
+                            label = if (isHindi) "कॉल करें" else "Call Now",
+                            subtitle = if (isHindi) "तुरंत कॉल" else "Tap to Call",
+                            icon = Icons.Default.Call,
+                            gradientColors = listOf(Color(0xFF0B3B75), Color(0xFF1D4ED8)),
+                            accentColor = ElectricCyan,
+                            testTag = "connect_call_button",
+                            onClick = handleCallClick,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BusinessContactActionButton(
+                            label = if (isHindi) "ईमेल" else "Email",
+                            subtitle = if (isHindi) "मेल भेजें" else "Send Mail",
+                            icon = Icons.Default.Email,
+                            gradientColors = listOf(Color(0xFF4C1D95), Color(0xFF9333EA)),
+                            accentColor = LuminousPurple,
+                            testTag = "connect_email_button",
+                            onClick = handleEmailClick,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (showSocialLinks) {
+                    HorizontalDivider(color = ElectricBlueBright.copy(alpha = 0.18f))
+
+                    Text(
+                        text = if (isHindi) "सोशल मीडिया और आधिकारिक प्रोफ़ाइल लिंक:" else "Social Media & Official Profiles:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    SocialMediaBadgesRow(
+                        contactConfig = contactConfig,
+                        isHindi = isHindi
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BusinessContactActionButton(
+    label: String,
+    subtitle: String,
+    icon: ImageVector,
+    gradientColors: List<Color>,
+    accentColor: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .height(52.dp)
+            .minimumInteractiveComponentSize()
+            .bounceClick()
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.2.dp, accentColor.copy(alpha = 0.85f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.horizontalGradient(colors = gradientColors))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.7f)),
+                modifier = Modifier.size(28.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy((-1).dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 10.sp,
+                    lineHeight = 11.sp,
+                    color = Color.White.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Dedicated "Social Media & Official Profiles" glassmorphic card for the Profile & Help screen.
+ * Displays modern vertical square-style social profile tiles in a 4-column row on >= 360.dp
+ * (and a 2x2 grid on narrow < 360.dp screens) for Instagram, Facebook, YouTube, and Telegram.
+ */
+@Composable
+fun SocialMediaOfficialProfilesCard(
+    contactConfig: CenterContactConfig,
+    isHindi: Boolean,
+    modifier: Modifier = Modifier,
+    onSocialProfileClicked: ((platform: String, url: String) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val enabledSocialLinks = remember(contactConfig) {
+        contactConfig.parsedSocialLinks()
+            .filter { it.enabled && it.url.isNotBlank() }
+            .sortedBy { it.sortOrder }
+    }
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("social_media_profiles_card"),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF071226).copy(alpha = 0.94f)),
+        border = BorderStroke(
+            width = 1.4.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    ElectricCyan,
+                    ElectricBlueBright,
+                    VividViolet
+                )
             )
         )
     ) {
@@ -568,222 +890,247 @@ fun ConnectWithMeCard(
                 .background(
                     glassSurfaceOverlayBrush(
                         topHighlightAlpha = 0.08f,
-                        accentTint = ElectricBlueBright,
-                        accentAlpha = 0.10f
+                        accentTint = VividViolet,
+                        accentAlpha = 0.11f
                     )
                 )
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    AdityaBrandEmblem(
-                        size = 42.dp,
-                        cornerRadius = 12.dp
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            PulsingDotIndicator(color = StatusVerifiedGreen, dotSize = 7.dp)
-                            Text(
-                                text = if (isHindi) "मुझसे जुड़ें (Connect With Me)" else "Connect With Me • ${contactConfig.centerName}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Text(
-                            text = "WhatsApp: +91 ${contactConfig.whatsappNumber} • ${contactConfig.email}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (contactConfig.workingHours.isNotBlank() || contactConfig.location.isNotBlank()) {
-                            Text(
-                                text = "${contactConfig.location} • ${contactConfig.workingHours}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ElectricCyan,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                if (onEditContactsClick != null) {
-                    TextButton(
-                        onClick = onEditContactsClick,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .bounceClick()
-                            .testTag("edit_connect_details_button")
-                    ) {
-                        Text(
-                            text = if (isHindi) "बदलें" else "Edit",
-                            color = ElectricCyan,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            if (contactConfig.contactInstructions.isNotBlank()) {
-                Text(
-                    text = contactConfig.contactInstructions,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Direct Contact Buttons: WhatsApp, Call, Email
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .minimumInteractiveComponentSize()
-                        .bounceClick()
-                        .clickable {
-                            val url = WhatsAppOrderHelper.buildDirectChatUrl(contactConfig, isHindi)
-                            launchExternalUriSafely(context, url)
-                        }
-                        .testTag("connect_whatsapp_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    color = WhatsAppBrandGreen.copy(alpha = 0.18f),
-                    border = BorderStroke(1.2.dp, WhatsAppBrandGreen.copy(alpha = 0.75f))
+                    shape = CircleShape,
+                    color = ElectricBlue.copy(alpha = 0.24f),
+                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.65f)),
+                    modifier = Modifier.size(36.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Glowing3DIconBadge(
-                            icon = Icons.AutoMirrored.Filled.Chat,
-                            accentColor = WhatsAppBrandGreen,
-                            size = 28.dp,
-                            iconSize = 15.dp,
-                            cornerRadius = 9.dp
-                        )
-                        Text(
-                            text = if (isHindi) "व्हाट्सएप चैट" else "WhatsApp",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = null,
+                            tint = ElectricCyan,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
-
-                Surface(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .minimumInteractiveComponentSize()
-                        .bounceClick()
-                        .clickable {
-                            launchExternalUriSafely(context, "tel:${contactConfig.normalizedDialPhone()}")
-                        }
-                        .testTag("connect_call_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    color = ElectricCyan.copy(alpha = 0.16f),
-                    border = BorderStroke(1.2.dp, ElectricCyan.copy(alpha = 0.75f))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Glowing3DIconBadge(
-                            icon = Icons.Default.Call,
-                            accentColor = ElectricCyan,
-                            size = 28.dp,
-                            iconSize = 15.dp,
-                            cornerRadius = 9.dp
-                        )
-                        Text(
-                            text = if (isHindi) "कॉल करें" else "Call Now",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .minimumInteractiveComponentSize()
-                        .bounceClick()
-                        .clickable {
-                            launchExternalUriSafely(context, "mailto:${contactConfig.email}")
-                        }
-                        .testTag("connect_email_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    color = LuminousPurple.copy(alpha = 0.18f),
-                    border = BorderStroke(1.2.dp, LuminousPurple.copy(alpha = 0.75f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Glowing3DIconBadge(
-                            icon = Icons.Default.Email,
-                            accentColor = LuminousPurple,
-                            size = 28.dp,
-                            iconSize = 15.dp,
-                            cornerRadius = 9.dp
-                        )
-                        Text(
-                            text = if (isHindi) "ईमेल भेजें" else "Email Me",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+                    Text(
+                        text = if (isHindi) "सोशल मीडिया और आधिकारिक प्रोफ़ाइल" else "Social Media & Official Profiles",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = if (isHindi) {
+                            "नवीनतम अपडेट और महत्वपूर्ण सूचनाओं के लिए सोशल मीडिया पर हमसे जुड़ें।"
+                        } else {
+                            "Follow us on social media for latest updates & important notices."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF94A3B8)
+                    )
                 }
             }
 
-            if (showSocialLinks) {
-                HorizontalDivider(color = ElectricBlueBright.copy(alpha = 0.18f))
+            if (enabledSocialLinks.isEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("social_links_empty_state")
+                ) {
+                    Text(
+                        text = if (isHindi) {
+                            "कोई सोशल मीडिया प्रोफ़ाइल लिंक कॉन्फ़िगर नहीं किया गया है।"
+                        } else {
+                            "No official social media profiles are currently configured."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            } else {
+                val primaryPlatformsOrder = listOf("instagram", "facebook", "youtube", "telegram")
+                val primaryLinks = remember(enabledSocialLinks) {
+                    val matched = primaryPlatformsOrder.mapNotNull { key ->
+                        enabledSocialLinks.firstOrNull { it.platform.trim().lowercase().contains(key) }
+                    }
+                    if (matched.isNotEmpty()) matched else enabledSocialLinks.take(4)
+                }
+                val extraLinks = remember(enabledSocialLinks, primaryLinks) {
+                    enabledSocialLinks.filterNot { link -> primaryLinks.any { it.id == link.id && it.platform == link.platform } }
+                }
 
-                Text(
-                    text = if (isHindi) "सोशल मीडिया और आधिकारिक प्रोफ़ाइल लिंक:" else "Social Media & Official Profiles:",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val columnsCount = if (maxWidth >= 325.dp && primaryLinks.size == 4) 4 else 2
+                    val rows = primaryLinks.chunked(columnsCount)
 
-                SocialMediaBadgesRow(
-                    contactConfig = contactConfig,
-                    isHindi = isHindi
-                )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        rows.forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                rowItems.forEach { link ->
+                                    val keyLower = link.platform.trim().lowercase()
+                                    val (iconVec, badgeBrush, borderAccent, tagKey) = when {
+                                        keyLower.contains("instagram") -> QuadrupleSocialStyle(
+                                            icon = Icons.Default.PhotoCamera,
+                                            badgeBrush = Brush.linearGradient(
+                                                colors = listOf(Color(0xFFF58529), Color(0xFFDD2A7B), Color(0xFF8134AF))
+                                            ),
+                                            borderAccent = Color(0xFFE1306C),
+                                            testTag = "social_link_instagram"
+                                        )
+                                        keyLower.contains("facebook") -> QuadrupleSocialStyle(
+                                            icon = Icons.Default.People,
+                                            badgeBrush = Brush.linearGradient(
+                                                colors = listOf(Color(0xFF1877F2), Color(0xFF0C5DC7))
+                                            ),
+                                            borderAccent = ElectricBlueBright,
+                                            testTag = "social_link_facebook"
+                                        )
+                                        keyLower.contains("youtube") -> QuadrupleSocialStyle(
+                                            icon = Icons.Default.OndemandVideo,
+                                            badgeBrush = Brush.linearGradient(
+                                                colors = listOf(Color(0xFFFF0033), Color(0xFFCC0000))
+                                            ),
+                                            borderAccent = Color(0xFFF43F5E),
+                                            testTag = "social_link_youtube"
+                                        )
+                                        keyLower.contains("telegram") -> QuadrupleSocialStyle(
+                                            icon = Icons.AutoMirrored.Filled.Send,
+                                            badgeBrush = Brush.linearGradient(
+                                                colors = listOf(Color(0xFF2AABEE), Color(0xFF229ED9))
+                                            ),
+                                            borderAccent = ElectricCyan,
+                                            testTag = "social_link_telegram"
+                                        )
+                                        else -> QuadrupleSocialStyle(
+                                            icon = Icons.Default.Language,
+                                            badgeBrush = Brush.linearGradient(
+                                                colors = listOf(ElectricBlue, VividViolet)
+                                            ),
+                                            borderAccent = ElectricCyan,
+                                            testTag = "social_link_${keyLower.replace(" ", "_")}"
+                                        )
+                                    }
+                                    val displayLabel = link.label.ifBlank { link.platform }
+
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(92.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .bounceClick(scaleDown = 0.95f)
+                                            .clickable {
+                                                onSocialProfileClicked?.invoke(link.platform, link.url)
+                                                launchExternalUriSafely(context, link.url)
+                                            }
+                                            .testTag(tagKey),
+                                        color = Color(0xFF0A162E),
+                                        shape = RoundedCornerShape(16.dp),
+                                        border = BorderStroke(
+                                            width = 1.2.dp,
+                                            brush = Brush.linearGradient(
+                                                colors = listOf(
+                                                    borderAccent.copy(alpha = 0.85f),
+                                                    ElectricCyan.copy(alpha = 0.45f)
+                                                )
+                                            )
+                                        )
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 6.dp, vertical = 10.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(42.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(badgeBrush),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = iconVec,
+                                                    contentDescription = displayLabel,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = displayLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                if (rowItems.size < columnsCount) {
+                                    repeat(columnsCount - rowItems.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+
+                        if (extraLinks.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                extraLinks.forEach { link ->
+                                    val keyLower = link.platform.trim().lowercase()
+                                    val (iconVec, accentColor, tagKey) = when {
+                                        keyLower.contains("github") -> Triple(Icons.Default.Code, LuminousPurple, "social_link_github")
+                                        keyLower.contains("web") -> Triple(Icons.Default.Language, ElectricBlueBright, "social_link_website")
+                                        else -> Triple(Icons.Default.Language, ElectricCyan, "social_link_${keyLower.replace(" ", "_")}")
+                                    }
+                                    val displayLabel = if (keyLower == "website" && isHindi) "वेबसाइट" else link.label.ifBlank { link.platform }
+                                    SocialProfileBadge(
+                                        label = displayLabel,
+                                        icon = iconVec,
+                                        accentColor = accentColor,
+                                        testTag = tagKey,
+                                        onClick = {
+                                            onSocialProfileClicked?.invoke(link.platform, link.url)
+                                            launchExternalUriSafely(context, link.url)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
+
+private data class QuadrupleSocialStyle(
+    val icon: ImageVector,
+    val badgeBrush: Brush,
+    val borderAccent: Color,
+    val testTag: String
+)
 
 @Composable
 fun SocialMediaBadgesRow(
@@ -792,7 +1139,7 @@ fun SocialMediaBadgesRow(
 ) {
     val context = LocalContext.current
     val enabledSocialLinks = remember(contactConfig) {
-        contactConfig.parsedSocialLinks().filter { it.enabled }.sortedBy { it.sortOrder }
+        contactConfig.parsedSocialLinks().filter { it.enabled && it.url.isNotBlank() }.sortedBy { it.sortOrder }
     }
 
     Row(
