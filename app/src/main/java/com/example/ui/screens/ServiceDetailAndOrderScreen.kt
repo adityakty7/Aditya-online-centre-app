@@ -83,18 +83,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.model.CenterContactConfig
 import com.example.data.model.CustomerDocument
 import com.example.data.model.DocumentRequirementSpec
@@ -106,7 +104,6 @@ import com.example.data.model.ServiceOrder
 import com.example.data.model.WhatsAppOrderHelper
 import com.example.ui.components.CustomerDocumentLockerDialog
 import com.example.ui.components.CustomerDocumentLockerStore
-import com.example.ui.components.DynamicUpiQrAndPayCard
 import com.example.ui.components.FuturisticGradientButton
 import com.example.ui.components.OrderReceiptPreviewDialog
 import com.example.ui.components.PhotoSignatureResizerDialog
@@ -118,15 +115,12 @@ import com.example.ui.components.WhatsAppBrandGreen
 import com.example.ui.components.bounceClick
 import com.example.ui.components.glassCardContainerColor
 import com.example.ui.components.launchExternalUriSafely
-import com.example.ui.theme.BlueToPurpleGradientBrush
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.ElectricBlueBright
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.FuturisticCardBorderBrush
 import com.example.ui.theme.LuminousPurple
 import com.example.ui.theme.NeonOrange
-import com.example.ui.theme.PurpleToCyanGradientBrush
-import com.example.ui.theme.RoyalBlueAccent
 import com.example.ui.theme.StatusErrorRed
 import com.example.ui.theme.StatusVerifiedGreen
 
@@ -251,21 +245,9 @@ fun ServiceDetailScreen(
                             .fillMaxWidth()
                             .height(176.dp)
                             .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF111B2C))
                     ) {
-                        if (service.imageUrl.isNotBlank()) {
-                            ServiceCoverImagePreview(
-                                imageUrl = service.imageUrl,
-                                contentDescription = service.localizedTitle(isHindi),
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_cyber_hero),
-                                contentDescription = service.localizedTitle(isHindi),
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
+                        ServiceCoverImagePreview(service, Modifier.fillMaxSize(), artworkScale = ContentScale.Fit)
 
                         // Subtle Bottom Vignette Overlay on Hero Image
                         Box(
@@ -275,7 +257,8 @@ fun ServiceDetailScreen(
                                     Brush.verticalGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            Color(0xCC040814)
+                                            Color.Transparent,
+                                            Color(0x99040814)
                                         )
                                     )
                                 )

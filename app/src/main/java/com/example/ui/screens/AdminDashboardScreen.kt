@@ -39,7 +39,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -114,19 +113,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import com.example.R
 import com.example.data.model.CenterContactConfig
 import com.example.data.model.DefaultCatalogueSeed
 import com.example.data.model.DefaultCategorySeed
@@ -283,61 +276,6 @@ private suspend fun encodeUriToCompressedDataUrl(context: Context, uri: Uri): Re
     }
 
 @Composable
-fun ServiceCoverImagePreview(
-    imageUrl: String,
-    contentDescription: String?,
-    modifier: Modifier = Modifier
-) {
-    val trimmed = imageUrl.trim()
-    if (trimmed.startsWith("data:image/")) {
-        val bitmap = remember(trimmed) {
-            runCatching {
-                val base64Part = trimmed.substringAfter("base64,", "")
-                if (base64Part.isNotBlank()) {
-                    val bytes = Base64.decode(base64Part, Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                } else null
-            }.getOrNull()
-        }
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = contentDescription,
-                modifier = modifier,
-                contentScale = ContentScale.Crop
-            )
-            return
-        }
-    }
-
-    if (trimmed.startsWith("https://")) {
-        val context = LocalContext.current
-        val request = remember(trimmed, context) {
-            ImageRequest.Builder(context)
-                .data(trimmed)
-                .size(180)
-                .crossfade(false)
-                .build()
-        }
-        AsyncImage(
-            model = request,
-            contentDescription = contentDescription,
-            placeholder = painterResource(id = R.drawable.img_cyber_hero),
-            error = painterResource(id = R.drawable.img_cyber_hero),
-            modifier = modifier,
-            contentScale = ContentScale.Crop
-        )
-    } else {
-        Image(
-            painter = painterResource(id = R.drawable.img_cyber_hero),
-            contentDescription = contentDescription,
-            modifier = modifier,
-            contentScale = ContentScale.Crop
-        )
-    }
-}
-
-@Composable
 fun AdminDashboardScreen(
     services: List<ServiceItem>,
     categories: List<ServiceCategoryItem>,
@@ -413,7 +351,7 @@ fun AdminDashboardScreen(
                 price = 100L,
                 turnaroundTime = "2 Hours",
                 requirements = emptyList(),
-                imageUrl = PresetCoverImages.first().second,
+                imageUrl = "",
                 iconKey = "badge",
                 active = true,
                 isFeatured = false,
@@ -583,7 +521,7 @@ fun AdminDashboardScreen(
                                 price = 100L,
                                 turnaroundTime = "2 Hours",
                                 requirements = emptyList(),
-                                imageUrl = PresetCoverImages.first().second,
+                                imageUrl = "",
                                 iconKey = "badge",
                                 active = true,
                                 isFeatured = false,
@@ -690,7 +628,7 @@ fun AdminDashboardScreen(
                                 price = 100L,
                                 turnaroundTime = "2 Hours",
                                 requirements = emptyList(),
-                                imageUrl = PresetCoverImages.first().second,
+                                imageUrl = "",
                                 iconKey = "badge",
                                 active = true,
                                 sortOrder = (services.size + 1).toLong()
@@ -729,7 +667,7 @@ fun AdminDashboardScreen(
                                 price = 100L,
                                 turnaroundTime = "2 Hours",
                                 requirements = emptyList(),
-                                imageUrl = PresetCoverImages.first().second,
+                                imageUrl = "",
                                 iconKey = "badge",
                                 active = true,
                                 sortOrder = (services.size + 1).toLong()
@@ -1464,8 +1402,7 @@ private fun AdminManageServicesTab(
                                     .border(1.dp, svcAccent.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
                             ) {
                                 ServiceCoverImagePreview(
-                                    imageUrl = svc.imageUrl,
-                                    contentDescription = svc.title,
+                                    service = svc,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -2412,8 +2349,7 @@ private fun AdminAdvancedAddEditServiceTab(
                                 .border(1.5.dp, ElectricCyan, RoundedCornerShape(14.dp))
                         ) {
                             ServiceCoverImagePreview(
-                                imageUrl = imageUrl,
-                                contentDescription = "Cover Preview",
+                                service = initialService.copy(category = selectedCategoryKey, imageUrl = imageUrl),
                                 modifier = Modifier.fillMaxSize()
                             )
                         }

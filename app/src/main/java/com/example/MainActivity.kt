@@ -32,9 +32,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,11 +44,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -59,13 +52,11 @@ import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -75,7 +66,6 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
@@ -91,7 +81,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -113,8 +102,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -134,7 +121,6 @@ import com.example.auth.authStateFlow
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOutUser
 import com.example.data.model.AppLanguage
-import com.example.data.model.BOOTSTRAPPED_ADMIN_EMAIL
 import com.example.data.model.CustomerNotificationPreferencesState
 import com.example.data.model.DefaultCatalogueSeed
 import com.example.data.model.PaymentRecord
@@ -146,8 +132,6 @@ import com.example.push.AdityaFirebaseMessagingService
 import com.example.push.NotificationChannelHelper
 import com.example.ui.components.AdityaBrandEmblem
 import com.example.ui.components.AmbientCyberGlassBackground
-import com.example.ui.components.Glowing3DIconBadge
-import com.example.ui.components.PulsingDotIndicator
 import com.example.ui.components.QuickMenuDialogSection
 import com.example.ui.components.QuickWhatsAppOrderDialog
 import com.example.ui.components.TopBarQuickMenuModalDialog
@@ -170,14 +154,9 @@ import com.example.ui.screens.OrderDetailScreen
 import com.example.ui.screens.ProfileAndHelpScreen
 import com.example.ui.screens.ServiceDetailScreen
 import com.example.ui.theme.AdityaOnlineTheme
-import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricBlueBright
 import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.LuminousPurple
 import com.example.ui.theme.NeonOrange
-import com.example.ui.theme.RoyalBlueAccent
-import com.example.ui.theme.StatusVerifiedGreen
-import com.example.ui.theme.VividViolet
 import com.example.viewmodel.AdityaViewModel
 import com.example.viewmodel.UiState
 import com.google.firebase.Firebase
@@ -770,7 +749,7 @@ private fun AuthenticatedPortalScreen(
                                                 MaterialTheme.typography.titleMedium
                                             },
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = Color.White,
+                                            color = MaterialTheme.colorScheme.onBackground,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -781,26 +760,14 @@ private fun AuthenticatedPortalScreen(
                                             Icon(
                                                 imageVector = Icons.Default.LocationOn,
                                                 contentDescription = null,
-                                                tint = ElectricCyan,
+                                                tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(12.dp)
                                             )
                                             Text(
                                                 text = headerLocationText,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = ElectricCyan,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        if (!isCompactHeader) {
-                                            Text(
-                                                text = "YOUR DIGITAL SERVICE PARTNER",
-                                                fontSize = 8.sp,
-                                                lineHeight = 9.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                letterSpacing = 0.5.sp,
-                                                color = Color(0xFF94A3B8),
+                                                color = MaterialTheme.colorScheme.primary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -1081,7 +1048,7 @@ private fun AuthenticatedPortalScreen(
                                 }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = Color(0xFF040915).copy(alpha = 0.96f)
+                                containerColor = MaterialTheme.colorScheme.background
                             )
                         )
                     }
@@ -1094,7 +1061,7 @@ private fun AuthenticatedPortalScreen(
                                 color = ElectricCyan.copy(alpha = 0.28f)
                             )
                             NavigationBar(
-                                containerColor = Color(0xFF050A18).copy(alpha = 0.98f),
+                                containerColor = MaterialTheme.colorScheme.background,
                                 tonalElevation = 0.dp,
                                 windowInsets = NavigationBarDefaults.windowInsets
                             ) {
@@ -1103,10 +1070,6 @@ private fun AuthenticatedPortalScreen(
                                 val isOrdersSelected = activeTab == 2
                                 val isDocumentsSelected = activeTab == 3
                                 val isProfileSelected = activeTab == 4
-                                val pillBrush = Brush.horizontalGradient(
-                                    colors = listOf(ElectricBlue, VividViolet, LuminousPurple)
-                                )
-
                                 NavigationBarItem(
                                     selected = isHomeSelected,
                                     onClick = {
@@ -1119,8 +1082,7 @@ private fun AuthenticatedPortalScreen(
                                             modifier = if (isHomeSelected) {
                                                 Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(pillBrush)
-                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                                             } else {
                                                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -1130,7 +1092,7 @@ private fun AuthenticatedPortalScreen(
                                             Icon(
                                                 imageVector = if (isHomeSelected) Icons.Filled.Home else Icons.Outlined.Home,
                                                 contentDescription = "Home",
-                                                tint = if (isHomeSelected) Color.White else Color(0xFF94A3B8)
+                                                tint = if (isHomeSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     },
@@ -1145,10 +1107,10 @@ private fun AuthenticatedPortalScreen(
                                     },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Color.White,
-                                        selectedTextColor = ElectricCyan,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = Color.Transparent,
-                                        unselectedIconColor = Color(0xFF94A3B8),
-                                        unselectedTextColor = Color(0xFF94A3B8)
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag("nav_tab_home")
                                 )
@@ -1166,8 +1128,7 @@ private fun AuthenticatedPortalScreen(
                                             modifier = if (isAdminSelected) {
                                                 Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(pillBrush)
-                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                                             } else {
                                                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -1177,7 +1138,7 @@ private fun AuthenticatedPortalScreen(
                                             Icon(
                                                 imageVector = Icons.Default.AdminPanelSettings,
                                                 contentDescription = "Admin",
-                                                tint = if (isAdminSelected) Color.White else Color(0xFF94A3B8)
+                                                tint = if (isAdminSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     },
@@ -1192,10 +1153,10 @@ private fun AuthenticatedPortalScreen(
                                     },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Color.White,
-                                        selectedTextColor = ElectricCyan,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = Color.Transparent,
-                                        unselectedIconColor = Color(0xFF94A3B8),
-                                        unselectedTextColor = Color(0xFF94A3B8)
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag("nav_tab_admin")
                                 )
@@ -1211,8 +1172,7 @@ private fun AuthenticatedPortalScreen(
                                             modifier = if (isOrdersSelected) {
                                                 Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(pillBrush)
-                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                                             } else {
                                                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -1222,7 +1182,7 @@ private fun AuthenticatedPortalScreen(
                                             Icon(
                                                 imageVector = if (isOrdersSelected) Icons.AutoMirrored.Filled.ReceiptLong else Icons.AutoMirrored.Outlined.ReceiptLong,
                                                 contentDescription = "My Orders",
-                                                tint = if (isOrdersSelected) Color.White else Color(0xFF94A3B8)
+                                                tint = if (isOrdersSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     },
@@ -1237,10 +1197,10 @@ private fun AuthenticatedPortalScreen(
                                     },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Color.White,
-                                        selectedTextColor = ElectricCyan,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = Color.Transparent,
-                                        unselectedIconColor = Color(0xFF94A3B8),
-                                        unselectedTextColor = Color(0xFF94A3B8)
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag("nav_tab_orders")
                                 )
@@ -1256,8 +1216,7 @@ private fun AuthenticatedPortalScreen(
                                             modifier = if (isDocumentsSelected) {
                                                 Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(pillBrush)
-                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                                             } else {
                                                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -1267,7 +1226,7 @@ private fun AuthenticatedPortalScreen(
                                             Icon(
                                                 imageVector = if (isDocumentsSelected) Icons.Filled.Description else Icons.Outlined.Description,
                                                 contentDescription = "Documents",
-                                                tint = if (isDocumentsSelected) Color.White else Color(0xFF94A3B8)
+                                                tint = if (isDocumentsSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     },
@@ -1282,10 +1241,10 @@ private fun AuthenticatedPortalScreen(
                                     },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Color.White,
-                                        selectedTextColor = ElectricCyan,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = Color.Transparent,
-                                        unselectedIconColor = Color(0xFF94A3B8),
-                                        unselectedTextColor = Color(0xFF94A3B8)
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag("nav_tab_documents")
                                 )
@@ -1301,8 +1260,7 @@ private fun AuthenticatedPortalScreen(
                                             modifier = if (isProfileSelected) {
                                                 Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(pillBrush)
-                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                                             } else {
                                                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -1312,7 +1270,7 @@ private fun AuthenticatedPortalScreen(
                                             Icon(
                                                 imageVector = if (isProfileSelected) Icons.Filled.Person else Icons.Outlined.Person,
                                                 contentDescription = "Profile",
-                                                tint = if (isProfileSelected) Color.White else Color(0xFF94A3B8)
+                                                tint = if (isProfileSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     },
@@ -1327,10 +1285,10 @@ private fun AuthenticatedPortalScreen(
                                     },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Color.White,
-                                        selectedTextColor = ElectricCyan,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = Color.Transparent,
-                                        unselectedIconColor = Color(0xFF94A3B8),
-                                        unselectedTextColor = Color(0xFF94A3B8)
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag("nav_tab_profile")
                                 )

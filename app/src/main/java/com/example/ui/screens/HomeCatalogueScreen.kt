@@ -1,20 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,7 +20,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,11 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBalance
@@ -73,7 +57,6 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HowToVote
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Print
@@ -84,7 +67,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Train
 import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -114,20 +96,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -137,16 +110,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.CenterContactConfig
 import com.example.data.model.DefaultCatalogueSeed
@@ -164,19 +133,20 @@ import com.example.ui.components.PhotoSignatureResizerDialog
 import com.example.ui.components.PulsingDotIndicator
 import com.example.ui.components.QuickWhatsAppOrderDialog
 import com.example.ui.components.SarkariJobAdmitResultBoardCard
-import com.example.ui.components.StaggeredEntranceItem
 import com.example.ui.components.WhatsAppBrandGreen
 import com.example.ui.components.bounceClick
 import com.example.ui.components.glassCardContainerColor
 import com.example.ui.components.glassSpecularBorderBrush
 import com.example.ui.components.glassSurfaceOverlayBrush
 import com.example.ui.components.launchExternalUriSafely
-import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricBlueBright
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.LuminousPurple
 import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.StatusErrorRed
+import com.example.ui.theme.CharcoalSurface
+import com.example.ui.theme.CharcoalCardBorder
+import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.StatusVerifiedGreen
 import com.example.ui.theme.VividViolet
 import com.example.viewmodel.UiState
@@ -192,42 +162,6 @@ fun ServiceCategory.iconAndAccent(): Pair<ImageVector, Color> = when (this) {
 }
 
 /**
- * Resolves a bundled glowing icon drawable + internet-searched icon URL for any service item.
- */
-private fun resolveServiceDrawableAndOnlineIcon(service: ServiceItem): Pair<Int, String> {
-    val combined = "${service.title} ${service.titleHi} ${service.category} ${service.iconKey}".lowercase()
-    return when {
-        combined.contains("aadhaar") || combined.contains("आधार") || combined.contains("uidai") ->
-            R.drawable.ic_cat_aadhaar_services to ""
-        combined.contains("pan") || combined.contains("पैन") ->
-            R.drawable.ic_cat_pan_card to ""
-        combined.contains("voter") || combined.contains("वोटर") || combined.contains("epic") ->
-            R.drawable.ic_cat_voter_id to ""
-        combined.contains("passport") || combined.contains("पासपोर्ट") ->
-            R.drawable.ic_cat_passport to ""
-        combined.contains("rail") || combined.contains("train") || combined.contains("irctc") ->
-            R.drawable.ic_cat_railway_ticket to ""
-        combined.contains("flight") || combined.contains("air") ->
-            R.drawable.ic_cat_flight_ticket to ""
-        combined.contains("bus") || combined.contains("बस") ->
-            R.drawable.ic_cat_bus_ticket to ""
-        combined.contains("scholarship") || combined.contains("छात्रवृत्ति") || combined.contains("education") ->
-            R.drawable.ic_cat_education_services to ""
-        combined.contains("caste") || combined.contains("income") || combined.contains("residence") ||
-            combined.contains("rtps") || combined.contains("scheme") || combined.contains("जाति") ||
-            combined.contains("आय") || combined.contains("निवास") ->
-            R.drawable.ic_cat_gov_schemes to ""
-        combined.contains("pdf") || combined.contains("print") || combined.contains("scan") ||
-            combined.contains("typing") ->
-            R.drawable.ic_cat_doc_print_scan to ""
-        combined.contains("resume") || combined.contains("biodata") || combined.contains("cv") ->
-            R.drawable.ic_cat_other_services to ""
-        else ->
-            R.drawable.ic_cat_online_form_filling to ""
-    }
-}
-
-/**
  * Represents a shortcut or category tile in the Reference Home Screen ("Quick-Access" & "All Services" 4-column grid).
  */
 private data class HomeServiceShortcutSpec(
@@ -236,11 +170,9 @@ private data class HomeServiceShortcutSpec(
     val labelHi: String,
     val icon: ImageVector,
     val accentColor: Color,
-    val secondaryColor: Color,
     val targetCategoryKey: String,
     val matchKeywords: List<String> = emptyList(),
-    val drawableResId: Int? = null,
-    val remoteIconUrl: String? = null,
+    val drawableResId: Int,
     val sortOrder: Long = 100L
 ) {
     fun localizedLabel(isHindi: Boolean): String = if (isHindi) labelHi else labelEn
@@ -334,7 +266,6 @@ fun HomeCatalogueScreen(
         listOf(allChip) + baseCats
     }
 
-    // 4 Circular Quick-Access Shortcuts matching the reference image with bundled local 3D icons
     val quickAccessShortcuts = remember {
         listOf(
             HomeServiceShortcutSpec(
@@ -343,11 +274,9 @@ fun HomeCatalogueScreen(
                 labelHi = "आधार",
                 icon = Icons.Default.Fingerprint,
                 accentColor = Color(0xFFF97316),
-                secondaryColor = Color(0xFFEF4444),
                 targetCategoryKey = "certificate",
                 matchKeywords = listOf("aadhaar", "आधार", "rtps", "certificate", "uidai"),
-                drawableResId = R.drawable.ic_qa_aadhaar,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_aadhaar,
                 sortOrder = 1L
             ),
             HomeServiceShortcutSpec(
@@ -356,11 +285,9 @@ fun HomeCatalogueScreen(
                 labelHi = "पैन कार्ड",
                 icon = Icons.Default.CreditCard,
                 accentColor = ElectricBlueBright,
-                secondaryColor = ElectricCyan,
                 targetCategoryKey = "certificate",
                 matchKeywords = listOf("pan", "पैन", "nsdl", "uti"),
-                drawableResId = R.drawable.ic_qa_pan,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_pan,
                 sortOrder = 2L
             ),
             HomeServiceShortcutSpec(
@@ -369,11 +296,9 @@ fun HomeCatalogueScreen(
                 labelHi = "वोटर आईडी",
                 icon = Icons.Default.HowToVote,
                 accentColor = LuminousPurple,
-                secondaryColor = Color(0xFFEC4899),
                 targetCategoryKey = "gov_form",
                 matchKeywords = listOf("voter", "वोटर", "epic", "election"),
-                drawableResId = R.drawable.ic_qa_voter,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_voter,
                 sortOrder = 3L
             ),
             HomeServiceShortcutSpec(
@@ -382,185 +307,157 @@ fun HomeCatalogueScreen(
                 labelHi = "पासपोर्ट",
                 icon = Icons.Default.Public,
                 accentColor = Color(0xFF10B981),
-                secondaryColor = ElectricCyan,
                 targetCategoryKey = "gov_form",
                 matchKeywords = listOf("passport", "पासपोर्ट", "visa", "police verification"),
-                drawableResId = R.drawable.ic_qa_passport,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_passport,
                 sortOrder = 4L
             )
         )
     }
 
-    // 12 Reference 3D Category Cards for the "All Services" 4-Column Grid + dynamic Firestore ordering & extra custom categories
     val referenceGridCategories = remember(categories) {
         val standardTwelve = listOf(
-            // 1. Aadhaar Services: Aadhaar-inspired fingerprint & sun symbol, saffron/red accent
             HomeServiceShortcutSpec(
                 id = "aadhaar_services",
                 labelEn = "Aadhaar Services",
                 labelHi = "आधार सेवाएं",
                 icon = Icons.Default.Fingerprint,
                 accentColor = Color(0xFFF97316),
-                secondaryColor = Color(0xFFEF4444),
                 targetCategoryKey = "certificate",
                 matchKeywords = listOf("aadhaar", "आधार", "rtps", "certificate", "uidai"),
-                drawableResId = R.drawable.ic_cat_aadhaar_services,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_aadhaar,
                 sortOrder = 1L
             ),
-            // 2. PAN Card: PAN card illustration, electric blue accent
+
             HomeServiceShortcutSpec(
                 id = "pan_card",
                 labelEn = "PAN Card",
                 labelHi = "पैन कार्ड",
                 icon = Icons.Default.CreditCard,
                 accentColor = Color(0xFF3B82F6),
-                secondaryColor = ElectricCyan,
                 targetCategoryKey = "certificate",
                 matchKeywords = listOf("pan", "पैन", "nsdl", "uti"),
-                drawableResId = R.drawable.ic_cat_pan_card,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_pan,
                 sortOrder = 2L
             ),
-            // 3. Voter ID: Voter ID card symbol, purple accent
+
             HomeServiceShortcutSpec(
                 id = "voter_id",
                 labelEn = "Voter ID",
                 labelHi = "वोटर आईडी",
                 icon = Icons.Default.HowToVote,
                 accentColor = Color(0xFFA855F7),
-                secondaryColor = Color(0xFFEC4899),
                 targetCategoryKey = "gov_form",
                 matchKeywords = listOf("voter", "वोटर", "epic", "election"),
-                drawableResId = R.drawable.ic_cat_voter_id,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_voter,
                 sortOrder = 3L
             ),
-            // 4. Passport: Passport booklet illustration, emerald accent
+
             HomeServiceShortcutSpec(
                 id = "passport",
                 labelEn = "Passport",
                 labelHi = "पासपोर्ट",
                 icon = Icons.Default.Public,
                 accentColor = Color(0xFF10B981),
-                secondaryColor = Color(0xFF06B6D4),
                 targetCategoryKey = "gov_form",
                 matchKeywords = listOf("passport", "पासपोर्ट", "visa"),
-                drawableResId = R.drawable.ic_cat_passport,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_passport,
                 sortOrder = 4L
             ),
-            // 5. Government Schemes: Government emblem-inspired symbol, gold accent
+
             HomeServiceShortcutSpec(
                 id = "gov_schemes",
                 labelEn = "Government Schemes",
                 labelHi = "सरकारी योजनाएं",
                 icon = Icons.Default.AccountBalance,
                 accentColor = Color(0xFFFBBF24),
-                secondaryColor = Color(0xFFF59E0B),
                 targetCategoryKey = "gov_form",
                 matchKeywords = listOf("scheme", "rtps", "caste", "income", "residence", "kisan", "जाति", "आय", "निवास"),
-                drawableResId = R.drawable.ic_cat_gov_schemes,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_certificate,
                 sortOrder = 5L
             ),
-            // 6. Railway Ticket: Train or railway ticket illustration, red accent
+
             HomeServiceShortcutSpec(
                 id = "railway_ticket",
                 labelEn = "Railway Ticket",
                 labelHi = "रेलवे टिकट",
                 icon = Icons.Default.Train,
                 accentColor = Color(0xFFEF4444),
-                secondaryColor = Color(0xFFEC4899),
                 targetCategoryKey = "railway_ticket",
                 matchKeywords = listOf("rail", "train", "irctc", "ticket", "रेलवे"),
-                drawableResId = R.drawable.ic_cat_railway_ticket,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_train,
                 sortOrder = 6L
             ),
-            // 7. Flight Ticket: Airplane illustration, blue accent
+
             HomeServiceShortcutSpec(
                 id = "flight_ticket",
                 labelEn = "Flight Ticket",
                 labelHi = "फ्लाइट टिकट",
                 icon = Icons.Default.Flight,
                 accentColor = Color(0xFF38BDF8),
-                secondaryColor = Color(0xFF2563EB),
                 targetCategoryKey = "flight_ticket",
                 matchKeywords = listOf("flight", "air", "फ्लाइट", "airline"),
-                drawableResId = R.drawable.ic_cat_flight_ticket,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_flight,
                 sortOrder = 7L
             ),
-            // 8. Bus Ticket: Modern bus illustration, green accent
+
             HomeServiceShortcutSpec(
                 id = "bus_ticket",
                 labelEn = "Bus Ticket",
                 labelHi = "बस टिकट",
                 icon = Icons.Default.DirectionsBus,
                 accentColor = Color(0xFF10B981),
-                secondaryColor = Color(0xFF34D399),
                 targetCategoryKey = "bus_ticket",
                 matchKeywords = listOf("bus", "travel", "बस"),
-                drawableResId = R.drawable.ic_cat_bus_ticket,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_bus,
                 sortOrder = 8L
             ),
-            // 9. Education Services: Graduation cap and books, violet accent
+
             HomeServiceShortcutSpec(
                 id = "education_services",
                 labelEn = "Education Services",
                 labelHi = "शिक्षा व छात्रवृत्ति",
                 icon = Icons.Default.School,
                 accentColor = Color(0xFF8B5CF6),
-                secondaryColor = Color(0xFF6366F1),
                 targetCategoryKey = "scholarship",
                 matchKeywords = listOf("scholarship", "छात्रवृत्ति", "admission", "nsp", "pms", "board", "university"),
-                drawableResId = R.drawable.ic_cat_education_services,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_scholarship,
                 sortOrder = 9L
             ),
-            // 10. Online Form Filling: Document and pen illustration, cyan accent
+
             HomeServiceShortcutSpec(
                 id = "online_form_filling",
                 labelEn = "Online Form Filling",
                 labelHi = "ऑनलाइन फॉर्म",
                 icon = Icons.Default.Description,
                 accentColor = ElectricCyan,
-                secondaryColor = Color(0xFF3B82F6),
                 targetCategoryKey = "gov_form",
                 matchKeywords = listOf("form", "exam", "job", "ssc", "bpsc", "police", "फॉर्म", "नौकरी"),
-                drawableResId = R.drawable.ic_cat_online_form_filling,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_application,
                 sortOrder = 10L
             ),
-            // 11. Document Print & Scan: Printer and scanned document illustration, red accent
+
             HomeServiceShortcutSpec(
                 id = "doc_print_scan",
                 labelEn = "Document Print & Scan",
                 labelHi = "प्रिंट और स्कैन",
                 icon = Icons.Default.Print,
                 accentColor = Color(0xFFEF4444),
-                secondaryColor = Color(0xFFF43F5E),
                 targetCategoryKey = "pdf_doc",
                 matchKeywords = listOf("pdf", "print", "scan", "typing", "compress", "merge", "पीडीएफ", "टाइपिंग"),
-                drawableResId = R.drawable.ic_cat_doc_print_scan,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_scan,
                 sortOrder = 11L
             ),
-            // 12. Other Services: Four-square tools and services symbol, teal accent
+
             HomeServiceShortcutSpec(
                 id = "other_services",
                 labelEn = "Other Services",
                 labelHi = "अन्य सेवाएं",
                 icon = Icons.Default.GridView,
                 accentColor = Color(0xFF14B8A6),
-                secondaryColor = ElectricCyan,
                 targetCategoryKey = "resume",
                 matchKeywords = listOf("resume", "biodata", "cv", "रिज्यूमे", "बायोडाटा"),
-                drawableResId = R.drawable.ic_cat_other_services,
-                remoteIconUrl = null,
+                drawableResId = R.drawable.cover_folder,
                 sortOrder = 12L
             )
         )
@@ -600,11 +497,9 @@ fun HomeCatalogueScreen(
                     labelHi = customCat.labelHi.ifBlank { customCat.labelEn },
                     icon = iconVec,
                     accentColor = accent,
-                    secondaryColor = VividViolet,
                     targetCategoryKey = customCat.key,
                     matchKeywords = listOf(customCat.key.lowercase(), customCat.labelEn.lowercase()),
-                    drawableResId = R.drawable.ic_cat_other_services,
-                    remoteIconUrl = null,
+                    drawableResId = R.drawable.cover_folder,
                     sortOrder = customCat.sortOrder
                 )
             }
@@ -624,7 +519,7 @@ fun HomeCatalogueScreen(
                 price = 100L,
                 turnaroundTime = "2 Hours",
                 requirements = emptyList(),
-                imageUrl = "https://images.unsplash.com/photo-1586281380349-632531db7ed4?auto=format&fit=crop&w=800&q=80",
+                imageUrl = "",
                 active = true
             )
             onConsumeAddServiceTrigger()
@@ -786,21 +681,11 @@ fun HomeCatalogueScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Glowing Cyan Pill Search Bar matching the reference screenshot
             item(key = "compact_search_bar") {
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color(0xFF071128).copy(alpha = 0.94f),
-                    border = BorderStroke(
-                        width = 1.5.dp,
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                ElectricCyan,
-                                ElectricBlueBright.copy(alpha = 0.85f),
-                                ElectricCyan
-                            )
-                        )
-                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    color = CharcoalSurface,
+                    border = BorderStroke(1.dp, CharcoalCardBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     OutlinedTextField(
@@ -813,12 +698,14 @@ fun HomeCatalogueScreen(
                             .fillMaxWidth()
                             .focusRequester(searchFocusRequester)
                             .testTag("search_services_input"),
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(12.dp),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = CrispWhite,
+                            unfocusedTextColor = CrispWhite,
                             focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent,
-                            focusedBorderColor = Color.Transparent,
+                            focusedBorderColor = ElectricCyan,
                             unfocusedBorderColor = Color.Transparent
                         ),
                         leadingIcon = {
@@ -837,25 +724,16 @@ fun HomeCatalogueScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Clear,
-                                        contentDescription = "Clear Search",
+                                        contentDescription = if (isHindi) "खोज साफ़ करें" else "Clear search",
                                         tint = Color(0xFF94A3B8)
                                     )
                                 }
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Mic,
-                                    contentDescription = "Voice Search",
-                                    tint = Color(0xFF94A3B8),
-                                    modifier = Modifier
-                                        .padding(end = 6.dp)
-                                        .size(20.dp)
-                                )
                             }
                         },
                         placeholder = {
                             Text(
-                                text = if (isHindi) "आधार, पैन, वोटर आईडी, छात्रवृत्ति खोजें..."
-                                else "Search Aadhaar, PAN, Voter ID, Scholarship...",
+                                text = if (isHindi) "सेवाएँ खोजें"
+                                else "Search services",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color(0xFF94A3B8),
                                 maxLines = 1,
@@ -888,7 +766,7 @@ fun HomeCatalogueScreen(
                                 price = 100L,
                                 turnaroundTime = "2 Hours",
                                 requirements = listOf("Aadhaar Card", "Applicant Photo"),
-                                imageUrl = "https://images.unsplash.com/photo-1586281380349-632531db7ed4?auto=format&fit=crop&w=800&q=80",
+                                imageUrl = "",
                                 active = true
                             )
                         }
@@ -896,22 +774,18 @@ fun HomeCatalogueScreen(
                 }
             }
 
-            // 3. PROMOTIONAL HERO BANNER ("GOVERNMENT & ONLINE SERVICES" / "Government & Online Services" / "Aapke sabhi jaroori kaam, ab ek hi jagah par." / Fast • Secure • Reliable / Explore All Services →)
             item(key = "promotional_banner") {
-                PromotionalHeroBannerCard(
+                PopularServicesHeader(
                     isHindi = isHindi,
-                    screenWidth = screenWidth,
                     onExploreAllServicesClick = handleExploreAllServices
                 )
             }
 
-            // 4. QUICK-ACCESS SERVICES (Four Circular Shortcuts: Aadhaar, PAN, Voter ID, Passport)
             item(key = "quick_access_circular_row") {
-                QuickAccessCircularServicesRow(
+                PopularServiceLinks(
                     shortcuts = quickAccessShortcuts,
                     selectedShortcutId = activeShortcutSpec?.id,
                     isHindi = isHindi,
-                    screenWidth = screenWidth,
                     onSelectShortcut = handleSelectShortcut
                 )
             }
@@ -929,7 +803,6 @@ fun HomeCatalogueScreen(
                 )
             }
 
-            // 6. SPECIAL SUPPORT CARD ("Special Support" / "Form Filling • Document Help • Guidance" with Gold-to-Teal border)
             item(key = "special_support_card_section") {
                 SpecialSupportHighlightCard(
                     isHindi = isHindi,
@@ -943,7 +816,6 @@ fun HomeCatalogueScreen(
                 )
             }
 
-            // 7. Featured Services Horizontal Row (Preserved for instant 1-tap access & Robolectric tests)
             if (servicesState is UiState.Success && featuredServices.isNotEmpty()) {
                 item(key = "featured_carousel_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1729,585 +1601,65 @@ fun HomeCatalogueScreen(
     }
 }
 
-// ============================================================================
-// REFERENCE HOME SECTION 1: NEW PROMOTIONAL HERO BANNER
-// ("— GOVERNMENT & ONLINE SERVICES" / "Government & Online Services" /
-//  "Aapke sabhi jaroori kaam, ab ek hi jagah par." / Fast • Secure • Reliable /
-//  "Explore All Services →" + Right 3D Government & Documents Illustration)
-// ============================================================================
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PromotionalHeroBannerCard(
-    isHindi: Boolean,
-    screenWidth: Dp,
-    onExploreAllServicesClick: () -> Unit
-) {
-    val isUltraNarrow = screenWidth < 340.dp
-    val isNarrow = screenWidth < 375.dp
-    val illustrationWidth = when {
-        isUltraNarrow -> 114.dp
-        isNarrow -> 134.dp
-        screenWidth < 410.dp -> 148.dp
-        else -> 162.dp
-    }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("promo_banner_card"),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        border = BorderStroke(
-            width = 1.6.dp,
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    ElectricCyan,
-                    Color(0xFF2563EB),
-                    Color(0xFFA855F7),
-                    Color(0xFFD946EF)
-                )
-            )
-        )
+private fun PopularServicesHeader(isHindi: Boolean, onExploreAllServicesClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().testTag("popular_services_header"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFF020924),
-                            Color(0xFF071646),
-                            Color(0xFF151C66),
-                            Color(0xFF2D126D)
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(1000f, 450f)
-                    )
-                )
-                .drawBehind {
-                    // Top-right purple/violet ambient glow behind the 3D Parliament dome
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFFA855F7).copy(alpha = 0.42f),
-                                Color(0xFF3B82F6).copy(alpha = 0.18f),
-                                Color.Transparent
-                            ),
-                            center = Offset(
-                                x = size.width * 0.78f,
-                                y = size.height * 0.30f
-                            ),
-                            radius = size.width * 0.48f
-                        ),
-                        radius = size.width * 0.48f,
-                        center = Offset(
-                            x = size.width * 0.78f,
-                            y = size.height * 0.30f
-                        )
-                    )
-                    // Bottom-right electric cyan/blue neon ring glow under the 3D smartphone pedestal
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                ElectricCyan.copy(alpha = 0.28f),
-                                Color(0xFF2563EB).copy(alpha = 0.20f),
-                                Color.Transparent
-                            ),
-                            center = Offset(
-                                x = size.width * 0.74f,
-                                y = size.height * 0.76f
-                            ),
-                            radius = size.width * 0.42f
-                        ),
-                        radius = size.width * 0.42f,
-                        center = Offset(
-                            x = size.width * 0.74f,
-                            y = size.height * 0.76f
-                        )
-                    )
-                    // Bottom-left soft blue glow behind the Explore All Services button
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFF1D4ED8).copy(alpha = 0.26f),
-                                Color.Transparent
-                            ),
-                            center = Offset(
-                                x = size.width * 0.22f,
-                                y = size.height * 0.85f
-                            ),
-                            radius = size.width * 0.38f
-                        ),
-                        radius = size.width * 0.38f,
-                        center = Offset(
-                            x = size.width * 0.22f,
-                            y = size.height * 0.85f
-                        )
-                    )
-                }
-                .padding(
-                    start = if (isUltraNarrow) 12.dp else 16.dp,
-                    end = if (isUltraNarrow) 8.dp else 12.dp,
-                    top = if (isUltraNarrow) 12.dp else 14.dp,
-                    bottom = 10.dp
-                )
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Left Side: Small Heading, Main Heading, Subtitle, 3 Feature Badges, and Explore CTA
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(if (isUltraNarrow) 5.dp else 7.dp)
-                    ) {
-                        // 1. Small heading: "— GOVERNMENT & ONLINE SERVICES"
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(if (isUltraNarrow) 14.dp else 18.dp)
-                                    .height(3.5.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            colors = listOf(ElectricCyan, Color(0xFF6366F1))
-                                        )
-                                    )
-                            )
-                            Text(
-                                text = "GOVERNMENT & ONLINE SERVICES",
-                                fontSize = if (isUltraNarrow) 7.5.sp else if (isNarrow) 8.2.sp else 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = if (isUltraNarrow) 0.6.sp else 1.0.sp,
-                                color = Color(0xFFE2E8F0),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        // 2. Main heading: "Government & Online Services"
-                        Text(
-                            text = buildAnnotatedString {
-                                withStyle(SpanStyle(color = Color.White)) {
-                                    append("Government &\n")
-                                }
-                                withStyle(
-                                    SpanStyle(
-                                        brush = Brush.horizontalGradient(
-                                            colors = listOf(
-                                                ElectricCyan,
-                                                Color(0xFF38BDF8),
-                                                Color(0xFFA855F7)
-                                            )
-                                        )
-                                    )
-                                ) {
-                                    append("Online Services")
-                                }
-                            },
-                            fontSize = if (isUltraNarrow) 17.5.sp else if (isNarrow) 19.5.sp else 21.5.sp,
-                            lineHeight = if (isUltraNarrow) 21.sp else if (isNarrow) 23.sp else 25.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        // 3. Subtitle: "Aapke sabhi jaroori kaam, ab ek hi jagah par."
-                        Text(
-                            text = "Aapke sabhi jaroori kaam,\nab ek hi jagah par.",
-                            fontSize = if (isUltraNarrow) 10.sp else if (isNarrow) 11.sp else 11.8.sp,
-                            lineHeight = if (isUltraNarrow) 13.5.sp else 15.2.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFFE2E8F0),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        // 4. Three feature badges: Fast • Secure • Reliable
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(if (isUltraNarrow) 4.dp else 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            data class PosterBadge(
-                                val label: String,
-                                val icon: ImageVector,
-                                val iconTint: Color,
-                                val borderColors: List<Color>
-                            )
-                            val benefits = listOf(
-                                PosterBadge(
-                                    label = "Fast",
-                                    icon = Icons.Default.Bolt,
-                                    iconTint = Color(0xFFFBBF24),
-                                    borderColors = listOf(ElectricCyan.copy(alpha = 0.75f), Color(0xFF2563EB).copy(alpha = 0.70f))
-                                ),
-                                PosterBadge(
-                                    label = "Secure",
-                                    icon = Icons.Default.VerifiedUser,
-                                    iconTint = ElectricCyan,
-                                    borderColors = listOf(ElectricCyan.copy(alpha = 0.70f), Color(0xFF3B82F6).copy(alpha = 0.75f))
-                                ),
-                                PosterBadge(
-                                    label = "Reliable",
-                                    icon = Icons.Default.Star,
-                                    iconTint = Color(0xFFFBBF24),
-                                    borderColors = listOf(Color(0xFF6366F1).copy(alpha = 0.75f), Color(0xFFA855F7).copy(alpha = 0.85f))
-                                )
-                            )
-                            benefits.forEach { badge ->
-                                Surface(
-                                    color = Color(0xFF061130).copy(alpha = 0.86f),
-                                    shape = RoundedCornerShape(50),
-                                    border = BorderStroke(
-                                        width = 1.dp,
-                                        brush = Brush.horizontalGradient(badge.borderColors)
-                                    )
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(
-                                            horizontal = if (isUltraNarrow) 6.dp else 8.dp,
-                                            vertical = 3.5.dp
-                                        ),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.5.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = badge.icon,
-                                            contentDescription = null,
-                                            tint = badge.iconTint,
-                                            modifier = Modifier.size(if (isUltraNarrow) 10.5.dp else 11.5.dp)
-                                        )
-                                        Text(
-                                            text = badge.label,
-                                            fontSize = if (isUltraNarrow) 9.sp else 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(1.dp))
-
-                        // 5. Primary CTA: "Explore All Services →"
-                        Surface(
-                            onClick = onExploreAllServicesClick,
-                            shape = RoundedCornerShape(50),
-                            color = Color.Transparent,
-                            shadowElevation = 8.dp,
-                            border = BorderStroke(
-                                width = 1.4.dp,
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(
-                                        ElectricCyan,
-                                        Color(0xFF60A5FA),
-                                        Color(0xFFC084FC)
-                                    )
-                                )
-                            ),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .bounceClick(scaleDown = 0.96f)
-                                .testTag("explore_all_services_button")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            colors = listOf(
-                                                Color(0xFF0EA5E9),
-                                                Color(0xFF2563EB),
-                                                Color(0xFF4F46E5),
-                                                Color(0xFF7C3AED)
-                                            )
-                                        )
-                                    )
-                                    .padding(
-                                        horizontal = if (isUltraNarrow) 12.dp else 16.dp,
-                                        vertical = if (isUltraNarrow) 7.dp else 8.5.dp
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Explore All Services",
-                                    fontSize = if (isUltraNarrow) 10.5.sp else 11.8.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                    contentDescription = if (isHindi) "सभी सेवाएं देखें" else "Explore All Services",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(if (isUltraNarrow) 13.dp else 15.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(if (isUltraNarrow) 4.dp else 6.dp))
-
-                    // Right Side: High-Resolution 3D Government Building & Official Documents Illustration
-                    PromoDocumentIllustration(
-                        modifier = Modifier.width(illustrationWidth)
-                    )
-                }
-
-                // Bottom Carousel Pagination Indicators matching reference (`━━ • •`)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(20.dp)
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(ElectricCyan)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.32f))
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.32f))
-                    )
-                }
-            }
+        Text(
+            text = if (isHindi) "लोकप्रिय सेवाएँ" else "Popular services",
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold
+        )
+        TextButton(onClick = onExploreAllServicesClick, modifier = Modifier.testTag("explore_all_services_button")) {
+            Text(if (isHindi) "श्रेणियाँ देखें" else "Categories", color = MaterialTheme.colorScheme.primary)
         }
     }
 }
 
-/**
- * High-resolution 3D Government Dome, Tiranga Flag, Aadhaar, PAN, Passport, Voter ID & Smartphone Pedestal illustration from the attached reference banner.
- * Uses ContentScale.Fit so proportions are preserved without stretching or distortion.
- */
 @Composable
-private fun PromoDocumentIllustration(
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center
-    ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_gov_banner_illustration),
-            contentDescription = "Government & Online Services 3D Poster Illustration",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .testTag("promo_banner_illustration")
-        )
-    }
-}
-
-// ============================================================================
-// REFERENCE HOME SECTION 2: FOUR CIRCULAR QUICK-ACCESS SERVICES
-// (Aadhaar, PAN, Voter ID, Passport — Glowing Neon Ring + High-Res & Online Icons)
-// ============================================================================
-@Composable
-private fun QuickAccessCircularServicesRow(
+private fun PopularServiceLinks(
     shortcuts: List<HomeServiceShortcutSpec>,
     selectedShortcutId: String?,
     isHindi: Boolean,
-    screenWidth: Dp,
     onSelectShortcut: (HomeServiceShortcutSpec) -> Unit
 ) {
-    val isNarrow = screenWidth < 360.dp
-    val circleSize = if (isNarrow) 48.dp else 54.dp
-    val innerBadgeSize = if (isNarrow) 38.dp else 43.dp
-    val iconSize = if (isNarrow) 20.dp else 23.dp
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("quick_access_services_row"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("quick_access_services_row"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         shortcuts.forEach { item ->
             val isSelected = selectedShortcutId == item.id
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .bounceClick(scaleDown = 0.93f)
-                    .clickable { onSelectShortcut(item) }
-                    .padding(vertical = 2.dp)
-                    .testTag("quick_access_${item.id}"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+            Surface(
+                onClick = { onSelectShortcut(item) },
+                modifier = Modifier.fillMaxWidth().testTag("quick_access_${item.id}")
+                    .semantics { selected = isSelected },
+                color = CharcoalSurface,
+                border = BorderStroke(1.dp, if (isSelected) ElectricCyan else CharcoalCardBorder),
+                shape = RoundedCornerShape(12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(circleSize)
-                        .drawBehind {
-                            // 3D floating pedestal drop shadow beneath the circular orb
-                            drawOval(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        item.accentColor.copy(alpha = if (isSelected) 0.45f else 0.28f),
-                                        Color.Black.copy(alpha = 0.55f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.5f, size.height * 0.86f),
-                                    radius = size.width * 0.48f
-                                ),
-                                topLeft = Offset(size.width * 0.12f, size.height * 0.72f),
-                                size = Size(size.width * 0.76f, size.height * 0.26f)
-                            )
-                        },
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Outer 3D dark glass ring
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        shape = CircleShape,
-                        color = Color(0xFF060E22),
-                        border = BorderStroke(
-                            width = if (isSelected) 1.8.dp else 1.2.dp,
-                            brush = Brush.linearGradient(
-                                colors = if (isSelected) {
-                                    listOf(Color.White, item.accentColor, item.secondaryColor)
-                                } else {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.50f),
-                                        item.accentColor.copy(alpha = 0.85f),
-                                        item.secondaryColor.copy(alpha = 0.65f)
-                                    )
-                                }
-                            )
-                        )
-                    ) {}
-
-                    // 3D extruded depth rim below the inner sphere
-                    Box(
-                        modifier = Modifier
-                            .size(innerBadgeSize)
-                            .offset(y = 2.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        item.secondaryColor.copy(alpha = 0.55f),
-                                        Color(0xFF02050E)
-                                    )
-                                )
-                            )
+                    Image(
+                        painterResource(item.drawableResId), contentDescription = null,
+                        modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp))
                     )
-
-                    // Compact 3D elevated floating sphere for the icon
-                    Surface(
-                        modifier = Modifier
-                            .size(innerBadgeSize)
-                            .graphicsLayer {
-                                rotationX = 6f
-                                shadowElevation = if (isSelected) 14f else 9f
-                            },
-                        shape = CircleShape,
-                        color = Color(0xFF0B1736),
-                        tonalElevation = 6.dp,
-                        shadowElevation = 6.dp,
-                        border = BorderStroke(
-                            width = 1.2.dp,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.80f),
-                                    item.accentColor,
-                                    Color(0xFF040917)
-                                ),
-                                start = Offset.Zero,
-                                end = Offset(100f, 100f)
-                            )
-                        )
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (item.drawableResId != null) {
-                                Image(
-                                    painter = painterResource(id = item.drawableResId),
-                                    contentDescription = item.localizedLabel(isHindi),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape)
-                                )
-                            } else if (!item.remoteIconUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = item.remoteIconUrl,
-                                    contentDescription = item.localizedLabel(isHindi),
-                                    modifier = Modifier.size(iconSize)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = item.localizedLabel(isHindi),
-                                    tint = if (isSelected) Color.White else item.accentColor,
-                                    modifier = Modifier.size(iconSize)
-                                )
-                            }
-
-                            // 3D top specular dome highlight overlay
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color.White.copy(alpha = 0.24f),
-                                                Color.Transparent,
-                                                Color.Black.copy(alpha = 0.28f)
-                                            )
-                                        )
-                                    )
-                            )
-                        }
-                    }
+                    Text(item.localizedLabel(isHindi), Modifier.weight(1f), color = CrispWhite,
+                        style = MaterialTheme.typography.titleSmall)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = ElectricCyan)
                 }
-
-                Text(
-                    text = item.localizedLabel(isHindi),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
-                    color = if (isSelected) ElectricCyan else Color.White,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 2.dp)
-                )
             }
         }
     }
 }
 
-// ============================================================================
-// REFERENCE HOME SECTION 3: ALL SERVICES 4-COLUMN CATEGORY GRID
-// ("All Services" + "Explore our wide range of services" + "View All >" + 4-Column Neon 3D Cards)
-// ============================================================================
 @Composable
 private fun AllServicesFourColumnGridSection(
     categories: List<HomeServiceShortcutSpec>,
@@ -2326,7 +1678,6 @@ private fun AllServicesFourColumnGridSection(
     }
     val isUltraNarrow = screenWidth < 350.dp
     val gridSpacing = if (isUltraNarrow) 6.dp else 8.dp
-    val cardHeight = if (isUltraNarrow) 86.dp else 92.dp
     val iconBadgeSize = if (isUltraNarrow) 36.dp else 42.dp
 
     Column(
@@ -2363,18 +1714,10 @@ private fun AllServicesFourColumnGridSection(
 
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        text = if (isHindi) "सभी सेवाएं (All Services)" else "All Services",
+                        text = if (isHindi) "सभी सेवाएँ" else "All Services",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = if (isHindi) "हमारी व्यापक डिजिटल सेवाओं का लाभ उठाएं"
-                        else "Explore our wide range of services",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF94A3B8),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                 }
             }
@@ -2428,224 +1771,30 @@ private fun AllServicesFourColumnGridSection(
                     rowItems.forEach { catSpec ->
                         val isSelected = selectedShortcutId == catSpec.id ||
                             (selectedShortcutId == null && selectedCategoryKey.equals(catSpec.id, ignoreCase = true))
-                        val cardInteractionSource = remember(catSpec.id) { MutableInteractionSource() }
-                        val isCardPressed by cardInteractionSource.collectIsPressedAsState()
-                        val isHighlighted = isSelected || isCardPressed
-                        val cardAccessibleDescription = if (isHindi) {
-                            "${catSpec.localizedLabel(true)} श्रेणी खोलें"
-                        } else {
-                            "Open ${catSpec.labelEn} category"
-                        }
-
                         Surface(
                             onClick = { onSelectShortcut(catSpec) },
-                            interactionSource = cardInteractionSource,
-                            shape = RoundedCornerShape(15.dp),
-                            color = if (isHighlighted) {
-                                Color(0xFF101F42)
-                            } else {
-                                Color(0xFF060E22).copy(alpha = 0.96f)
-                            },
-                            shadowElevation = if (isHighlighted) 8.dp else 4.dp,
-                            border = BorderStroke(
-                                width = if (isHighlighted) 2.dp else 1.3.dp,
-                                brush = if (isHighlighted) {
-                                    Brush.linearGradient(
-                                        listOf(Color.White, catSpec.accentColor, catSpec.secondaryColor)
-                                    )
-                                } else {
-                                    Brush.linearGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0.35f),
-                                            catSpec.accentColor.copy(alpha = 0.90f),
-                                            catSpec.secondaryColor.copy(alpha = 0.75f),
-                                            catSpec.accentColor.copy(alpha = 0.45f)
-                                        )
-                                    )
-                                }
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(cardHeight)
-                                .minimumInteractiveComponentSize()
-                                .bounceClick(scaleDown = 0.95f)
-                                .semantics(mergeDescendants = true) {
-                                    contentDescription = cardAccessibleDescription
-                                    role = Role.Button
-                                    selected = isSelected
-                                }
-                                .testTag("cat_grid_${catSpec.id}")
+                            modifier = Modifier.weight(1f).testTag("cat_grid_${catSpec.id}")
+                                .semantics { selected = isSelected },
+                            shape = RoundedCornerShape(12.dp),
+                            color = CharcoalSurface,
+                            border = BorderStroke(1.dp, if (isSelected) ElectricCyan else CharcoalCardBorder)
                         ) {
                             Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                catSpec.accentColor.copy(alpha = if (isSelected) 0.24f else 0.14f),
-                                                Color(0xFF071024).copy(alpha = 0.95f),
-                                                Color(0xFF040915).copy(alpha = 0.99f)
-                                            )
-                                        )
-                                    )
-                                    .drawBehind {
-                                        // Ambient neon back-glow behind the compact 3D icon badge
-                                        drawCircle(
-                                            brush = Brush.radialGradient(
-                                                colors = listOf(
-                                                    catSpec.accentColor.copy(alpha = if (isSelected) 0.36f else 0.22f),
-                                                    catSpec.secondaryColor.copy(alpha = 0.08f),
-                                                    Color.Transparent
-                                                ),
-                                                center = Offset(size.width * 0.5f, size.height * 0.34f),
-                                                radius = size.width * 0.48f
-                                            ),
-                                            center = Offset(size.width * 0.5f, size.height * 0.34f),
-                                            radius = size.width * 0.48f
-                                        )
-                                        // 3D floating floor shadow + neon pedestal reflection directly under the icon cube
-                                        drawOval(
-                                            brush = Brush.radialGradient(
-                                                colors = listOf(
-                                                    Color.Black.copy(alpha = 0.70f),
-                                                    catSpec.accentColor.copy(alpha = 0.32f),
-                                                    Color.Transparent
-                                                ),
-                                                center = Offset(size.width * 0.5f, size.height * 0.58f),
-                                                radius = size.width * 0.32f
-                                            ),
-                                            topLeft = Offset(size.width * 0.22f, size.height * 0.50f),
-                                            size = Size(size.width * 0.56f, size.height * 0.14f)
-                                        )
-                                    }
-                                    .padding(
-                                        start = if (isUltraNarrow) 5.dp else 6.dp,
-                                        end = if (isUltraNarrow) 5.dp else 6.dp,
-                                        top = if (isUltraNarrow) 5.dp else 6.dp,
-                                        bottom = if (isUltraNarrow) 4.dp else 5.dp
-                                    ),
+                                modifier = Modifier.padding(8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceBetween
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                // Compact 3D Floating Extruded Icon Cube (smaller size + strong 3D depth/bevel)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    // 3D Extruded Bottom Lip / Base Layer for physical thickness
-                                    Box(
-                                        modifier = Modifier
-                                            .size(iconBadgeSize)
-                                            .offset(y = 2.5.dp)
-                                            .clip(RoundedCornerShape(11.dp))
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    colors = listOf(
-                                                        catSpec.secondaryColor.copy(alpha = 0.72f),
-                                                        Color(0xFF020611)
-                                                    )
-                                                )
-                                            )
-                                    )
-
-                                    // 3D Top-Lit Beveled Icon Cube
-                                    Surface(
-                                        modifier = Modifier
-                                            .size(iconBadgeSize)
-                                            .graphicsLayer {
-                                                rotationX = 7f
-                                                cameraDistance = 10f * density
-                                                shadowElevation = if (isSelected) 16f else 10f
-                                            },
-                                        shape = RoundedCornerShape(11.dp),
-                                        color = Color(0xFF0A1632),
-                                        tonalElevation = 8.dp,
-                                        shadowElevation = 6.dp,
-                                        border = BorderStroke(
-                                            width = 1.3.dp,
-                                            brush = Brush.linearGradient(
-                                                colors = listOf(
-                                                    Color.White.copy(alpha = 0.85f),
-                                                    catSpec.accentColor,
-                                                    catSpec.secondaryColor.copy(alpha = 0.85f),
-                                                    Color(0xFF030712)
-                                                ),
-                                                start = Offset.Zero,
-                                                end = Offset(110f, 110f)
-                                            )
-                                        )
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (catSpec.drawableResId != null) {
-                                                Image(
-                                                    painter = painterResource(id = catSpec.drawableResId),
-                                                    contentDescription = catSpec.localizedLabel(isHindi),
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                )
-                                            } else {
-                                                Icon(
-                                                    imageVector = catSpec.icon,
-                                                    contentDescription = catSpec.localizedLabel(isHindi),
-                                                    tint = catSpec.accentColor,
-                                                    modifier = Modifier.size(if (isUltraNarrow) 19.dp else 22.dp)
-                                                )
-                                            }
-
-                                            // 3D Glossy Top Specular Highlight & Bottom Depth Vignette
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(
-                                                        Brush.verticalGradient(
-                                                            colors = listOf(
-                                                                Color.White.copy(alpha = 0.25f),
-                                                                Color.Transparent,
-                                                                Color.Black.copy(alpha = 0.30f)
-                                                            )
-                                                        )
-                                                    )
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(2.dp))
-
-                                // Bottom Row: Left-aligned clean white category title + right '>' chevron indicator
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(if (isUltraNarrow) 22.dp else 24.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.Bottom
-                                ) {
-                                    Text(
-                                        text = catSpec.localizedLabel(isHindi),
-                                        fontSize = if (isUltraNarrow) 8.8.sp else 9.5.sp,
-                                        lineHeight = if (isUltraNarrow) 10.4.sp else 11.2.sp,
-                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
-                                        color = if (isSelected) ElectricCyan else Color.White,
-                                        textAlign = TextAlign.Start,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = if (isSelected) ElectricCyan else Color.White.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(if (isUltraNarrow) 11.dp else 12.dp)
-                                    )
-                                }
+                                Image(
+                                    painterResource(catSpec.drawableResId), contentDescription = null,
+                                    modifier = Modifier.size(iconBadgeSize).clip(RoundedCornerShape(8.dp))
+                                )
+                                Text(
+                                    catSpec.localizedLabel(isHindi),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CrispWhite,
+                                    minLines = 2,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }
@@ -2667,10 +1816,6 @@ private fun SpecialSupportHighlightCard(
     isHindi: Boolean,
     onClick: () -> Unit
 ) {
-    val goldAccent = Color(0xFFFBBF24)
-    val warmAmber = Color(0xFFF59E0B)
-    val tealAccent = Color(0xFF14B8A6)
-
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -2679,31 +1824,11 @@ private fun SpecialSupportHighlightCard(
             .clickable(onClick = onClick)
             .testTag("special_support_card"),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        border = BorderStroke(
-            width = 1.6.dp,
-            brush = Brush.horizontalGradient(
-                colors = listOf(
-                    warmAmber,
-                    goldAccent,
-                    tealAccent,
-                    ElectricCyan
-                )
-            )
-        )
+        colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
+        border = BorderStroke(1.dp, CharcoalCardBorder)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            Color(0xFF231C18),
-                            Color(0xFF0E1B33),
-                            Color(0xFF08273A)
-                        )
-                    )
-                )
+            modifier = Modifier.fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -2713,43 +1838,11 @@ private fun SpecialSupportHighlightCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .offset(y = 2.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF050B16))
-                    )
-                    Surface(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .graphicsLayer {
-                                rotationX = 6f
-                                shadowElevation = 10f
-                            },
-                        shape = RoundedCornerShape(12.dp),
-                        color = warmAmber.copy(alpha = 0.20f),
-                        tonalElevation = 6.dp,
-                        shadowElevation = 6.dp,
-                        border = BorderStroke(
-                            width = 1.3.dp,
-                            brush = Brush.linearGradient(
-                                listOf(Color.White.copy(alpha = 0.85f), goldAccent, warmAmber, Color(0xFF1E1306))
-                            )
-                        )
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_special_support_headset),
-                            contentDescription = "Special Support",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(12.dp))
-                        )
-                    }
-                }
-
+                Image(
+                    painterResource(R.drawable.ic_special_support_headset),
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                )
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -2982,9 +2075,6 @@ private fun FeaturedServiceHighlightCard(
 ) {
     val categoryEnum = ServiceCategory.fromKey(service.category)
     val (_, catAccent) = resolveAdminServiceIcon(service.baseIconKey(), service.category)
-    val (svcDrawableRes, _) = remember(service.id, service.title, service.category) {
-        resolveServiceDrawableAndOnlineIcon(service)
-    }
     val promoBadgeText = remember(service.id, service.promoBadge, service.iconKey, service.isFeatured, isHindi) {
         service.localizedPromoBadge(isHindi)
     }
@@ -3000,28 +2090,11 @@ private fun FeaturedServiceHighlightCard(
             .clickable(onClick = onClick)
             .testTag("featured_card_${service.id}"),
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF071128).copy(alpha = 0.96f)),
-        border = BorderStroke(
-            width = 1.3.dp,
-            brush = Brush.linearGradient(
-                listOf(
-                    ElectricCyan.copy(alpha = 0.85f),
-                    catAccent.copy(alpha = 0.70f),
-                    LuminousPurple.copy(alpha = 0.80f)
-                )
-            )
-        )
+        colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
+        border = BorderStroke(1.dp, CharcoalCardBorder)
     ) {
         Column(
             modifier = Modifier
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF0D1E42).copy(alpha = 0.92f),
-                            Color(0xFF060E24).copy(alpha = 0.98f)
-                        )
-                    )
-                )
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -3035,15 +2108,9 @@ private fun FeaturedServiceHighlightCard(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .border(
-                            width = 1.2.dp,
-                            brush = Brush.linearGradient(listOf(ElectricCyan, LuminousPurple)),
-                            shape = RoundedCornerShape(14.dp)
-                        )
                 ) {
                     ServiceCoverImagePreview(
-                        imageUrl = service.imageUrl,
-                        contentDescription = service.localizedTitle(isHindi),
+                        service = service,
                         modifier = Modifier.fillMaxSize()
                     )
                     if (promoBadgeText.isNotBlank()) {
@@ -3086,14 +2153,6 @@ private fun FeaturedServiceHighlightCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Image(
-                                    painter = painterResource(id = svcDrawableRes),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(13.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                )
                                 Text(
                                     text = categoryEnum.label(isHindi),
                                     fontSize = 9.5.sp,
@@ -3311,9 +2370,6 @@ private fun ServiceCatalogueCard(
 ) {
     val categoryEnum = ServiceCategory.fromKey(service.category)
     val (_, catAccent) = resolveAdminServiceIcon(service.baseIconKey(), service.category)
-    val (svcDrawableRes, _) = remember(service.id, service.title, service.category) {
-        resolveServiceDrawableAndOnlineIcon(service)
-    }
     val promoBadgeText = remember(service.id, service.promoBadge, service.iconKey, service.isFeatured, isHindi) {
         service.localizedPromoBadge(isHindi)
     }
@@ -3330,37 +2386,12 @@ private fun ServiceCatalogueCard(
             .clickable(onClick = onClick)
             .testTag("service_card_${service.id}"),
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF071126).copy(alpha = 0.96f)
-        ),
-        border = BorderStroke(
-            width = 1.4.dp,
-            brush = if (service.active) {
-                Brush.linearGradient(
-                    colors = listOf(
-                        ElectricCyan.copy(alpha = 0.85f),
-                        ElectricBlueBright.copy(alpha = 0.65f),
-                        LuminousPurple.copy(alpha = 0.85f)
-                    )
-                )
-            } else {
-                Brush.linearGradient(
-                    listOf(StatusErrorRed.copy(alpha = 0.6f), StatusErrorRed.copy(alpha = 0.3f))
-                )
-            }
-        )
+        colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
+        border = BorderStroke(1.dp, if (service.active) CharcoalCardBorder else StatusErrorRed)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF0D1E40).copy(alpha = 0.90f),
-                            Color(0xFF060E22).copy(alpha = 0.98f)
-                        )
-                    )
-                )
                 .padding(if (isCompactNarrow) 12.dp else 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -3377,17 +2408,9 @@ private fun ServiceCatalogueCard(
                     modifier = Modifier
                         .size(if (isCompactNarrow) 74.dp else 88.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .border(
-                            width = 1.3.dp,
-                            brush = Brush.linearGradient(
-                                listOf(ElectricCyan, catAccent, LuminousPurple)
-                            ),
-                            shape = RoundedCornerShape(16.dp)
-                        )
                 ) {
                     ServiceCoverImagePreview(
-                        imageUrl = service.imageUrl,
-                        contentDescription = service.localizedTitle(isHindi),
+                        service = service,
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("service_image_${service.id}")
@@ -3459,14 +2482,6 @@ private fun ServiceCatalogueCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Image(
-                                    painter = painterResource(id = svcDrawableRes),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                )
                                 Text(
                                     text = categoryEnum.label(isHindi),
                                     fontSize = if (isCompactNarrow) 9.5.sp else 10.5.sp,

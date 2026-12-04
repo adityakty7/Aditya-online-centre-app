@@ -81,29 +81,19 @@ class ExampleRobolectricTest {
             }
         }
 
-        // Verify New Promotional Hero Banner from attached reference layout
         composeTestRule.onNodeWithTag("home_catalogue_list").assertIsDisplayed()
         composeTestRule.onNodeWithTag("search_services_input").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("promo_banner_card").assertIsDisplayed()
-        composeTestRule.onNodeWithText("GOVERNMENT & ONLINE SERVICES").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Government &", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Online Services", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Aapke sabhi jaroori kaam,", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("ab ek hi jagah par.", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Fast").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Secure").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Reliable").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("promo_banner_illustration").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Popular services").assertIsDisplayed()
         composeTestRule.onNodeWithTag("explore_all_services_button").assertIsDisplayed()
 
-        // Verify 4 Circular Quick-Access Service Shortcuts
+        // Verify the four popular service links
         composeTestRule.onNodeWithTag("quick_access_services_row").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_access_aadhaar").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_access_pan").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_access_voter_id").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_access_passport").assertIsDisplayed()
 
-        // Click Explore All Services CTA on the Hero Banner and verify All Services 4-Column Category Grid is visible
+        // The header action opens the category grid
         composeTestRule.onNodeWithTag("explore_all_services_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("home_catalogue_list")
