@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       build_release:
-        description: Build a signed APK with production configuration
+        description: Publish a signed production APK to GitHub Releases
         type: boolean
         default: false
 
@@ -47,7 +47,13 @@ jobs:
           "$NODE_PATH/.bin/firebase" emulators:exec --only firestore,storage --project demo-no-project --config firebase.test.json 'node --test firestore.test.js storage.test.js'
 
   signed-release:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_release && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.build_release && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/android')
+    needs: [checks, backend-rules]
+    permissions:
+      contents: write
+    concurrency:
+      group: public-android-release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -63,12 +69,11 @@ jobs:
       - name: Build with production Firebase configuration and release signing
         env:
           PRODUCTION_GOOGLE_SERVICES_JSON: ${{ secrets.PRODUCTION_GOOGLE_SERVICES_JSON }}
-          PRODUCTION_ENV: ${{ secrets.PRODUCTION_ENV }}
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          for name in PRODUCTION_GOOGLE_SERVICES_JSON PRODUCTION_ENV RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD; do
+          for name in PRODUCTION_GOOGLE_SERVICES_JSON RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing production configuration or signing secret: $name"
               exit 1
@@ -76,8 +81,36 @@ jobs:
           done
           umask 077
           export KEYSTORE_PATH="$RUNNER_TEMP/aditya-release.jks"
-          trap 'rm -f app/google-services.json .env "$KEYSTORE_PATH"' EXIT
+          trap 'rm -f app/google-services.json "$KEYSTORE_PATH"' EXIT
           printf '%s' "$PRODUCTION_GOOGLE_SERVICES_JSON" > app/google-services.json
-          printf '%s' "$PRODUCTION_ENV" > .env
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          jq -e '
+            (.project_info.project_id | type == "string" and length > 0 and (startswith("demo-") | not)) and
+            any(.client[]; .client_info.android_client_info.package_name == "com.aistudio.adityaonline.ktybhr")
+          ' app/google-services.json > /dev/null
           gradle :app:assembleRelease --no-daemon
+      - name: Verify and publish signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/signer.txt"
+          if grep -iq 'CN=Android Debug' "$RUNNER_TEMP/signer.txt"; then
+            echo "::error::APK signed with Android debug certificate"
+            exit 1
+          fi
+          "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then
+            echo "::error::APK is debuggable"
+            exit 1
+          fi
+          version=$(jq -er '.elements | select(length == 1) | .[0].versionName' app/build/outputs/apk/release/output-metadata.json)
+          [[ "$version" =~ ^[0-9]+([.][0-9]+){1,2}$ ]]
+          tag="v$version"
+          asset=Aditya-Online-Center.apk
+          cp "$apk" "$asset"
+          sha256sum "$asset" > "$asset.sha256"
+          gh release create "$tag" "$asset" "$asset.sha256" --target "$GITHUB_SHA" \
+            --title "Aditya Online Center $version" --notes "Signed Android APK. Requires Android 7.0 or later."
