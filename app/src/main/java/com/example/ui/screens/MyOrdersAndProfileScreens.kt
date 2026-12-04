@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -683,6 +684,7 @@ fun OrderDetailScreen(
         deliveryFileUrl: String,
         rejectionOrCancelReason: String
     ) -> Unit,
+    paymentConfig: com.example.data.model.PaymentSettingsConfig? = null,
     contactConfig: CenterContactConfig = CenterContactConfig(),
     onOpenDocumentUploadForOrder: (orderId: String, orderNumber: String) -> Unit = { _, _ -> },
     onOpenDigitalReceiptFlow: (order: ServiceOrder, initialStep: Int) -> Unit = { _, _ -> }
@@ -1191,11 +1193,15 @@ fun OrderDetailScreen(
                     order.paymentStatus != "verified"
                 ) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    DynamicUpiQrAndPayCard(
-                        amountInr = order.priceSnapshot.coerceAtLeast(10L),
-                        orderNote = order.orderNumber,
-                        isHindi = isHindi
-                    )
+                    if (paymentConfig != null && order.priceSnapshot > 0L && order.paymentStatus != "paid") {
+                        DynamicUpiQrAndPayCard(
+                            amountInr = order.priceSnapshot,
+                            orderNote = order.id,
+                            isHindi = isHindi,
+                            upiId = paymentConfig.upiId,
+                            payeeName = paymentConfig.payeeDisplayName
+                        )
+                    }
                     Text(
                         text = if (isHindi) {
                             "UPI भुगतान रेफरेंस (UTR) अपडेट करें (शुल्क: ₹${order.priceSnapshot})"
@@ -1223,14 +1229,12 @@ fun OrderDetailScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .minimumInteractiveComponentSize()
                                 .testTag("submit_upi_update_button")
                         ) {
                             Text(
-                                text = if (isHindi) "UTR रेफरेंस भेजें" else "Submit UTR Reference",
-                                maxLines = 1,
-                                softWrap = false
+                                text = if (isHindi) "UTR रेफरेंस भेजें" else "Submit UTR Reference"
                             )
                         }
                     }

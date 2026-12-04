@@ -164,7 +164,7 @@ object ReceiptPdfGenerator {
             "Location: ${businessSettings.location} | Phone: +91 ${businessSettings.phoneNumber}",
             "------------------------------------------------------------------------",
             "Receipt No.: ${payment.receiptNumber.ifBlank { "AOC-R-20261031-001" }}",
-            "Order ID: #${payment.orderNumber.removePrefix("#")}",
+            "Order ID: ${payment.orderId}",
             "Customer Name: ${payment.customerName.ifBlank { "Aditya Customer" }}",
             "Date & Time: ${payment.formattedDateTime()}",
             "Service: ${payment.serviceTitle.ifBlank { "Bihar Scholarship Form" }}",
@@ -341,7 +341,8 @@ object ReceiptPdfGenerator {
 
         val cleanOrderNo = if (payment.orderNumber.startsWith("#")) payment.orderNumber else "#${payment.orderNumber}"
         drawRow("Receipt No.", payment.receiptNumber.ifBlank { "AOC-R-20261031-001" })
-        drawRow("Order ID", cleanOrderNo)
+        drawRow("Order ID", payment.orderId)
+        drawRow("Order number", cleanOrderNo)
         drawRow("Customer Name", payment.customerName.ifBlank { "Aditya Customer" })
         if (payment.customerPhone.isNotBlank()) {
             drawRow("Customer Mobile", "+91 ${payment.customerPhone}")
@@ -437,7 +438,7 @@ object ReceiptPdfGenerator {
         val shareText = buildString {
             appendLine("Aditya Online Center - Digital Payment Receipt")
             appendLine("Receipt No: ${payment.receiptNumber}")
-            appendLine("Order ID: #${payment.orderNumber.removePrefix("#")}")
+            appendLine("Order ID: ${payment.orderId}")
             appendLine("Service: ${payment.serviceTitle}")
             appendLine("Amount: ₹${payment.finalPayableAmount} (${payment.parsedStatus.labelEn})")
             if (payment.transactionReference.isNotBlank()) {
@@ -531,7 +532,7 @@ object ReceiptPdfGenerator {
             couponCode = "",
             finalPayableAmount = order.priceSnapshot.toInt(),
             paymentMethod = com.example.data.model.PaymentMethodType.UPI_QR.key,
-            upiIdUsed = paymentSettings.upiId.ifBlank { "adityaonlinecenter@okaxis" },
+            upiIdUsed = "",
             transactionReference = order.upiReference,
             paymentTimestampText = "",
             screenshotPath = "",

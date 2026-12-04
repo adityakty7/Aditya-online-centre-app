@@ -15,12 +15,8 @@ Official mobile application for **Aditya Online Center**, Main Market, Kateya, D
 
 ---
 
-## ⬇️ How to Download the Updated v2.0 APK
+## Android CI and signed builds
 
-1. **From GitHub Releases (Recommended)**:
-   - Open the **Releases** section of this GitHub repository.
-   - Select **`Aditya Online Center APK v2.0 (Latest)`**.
-   - Tap **`Aditya-Online-Center-v2.0.apk`** to download and install on your Android phone.
+Android CI runs unit tests and lint separately from the signed release job. The backend rules job uses Firestore and Storage emulators with the `demo-no-project` project.
 
-2. **From GitHub Actions Artifacts**:
-   - Open the **Actions** tab -> click the latest green `✅` workflow run -> download **`Aditya-Online-Center-v2.0-APK`**.
+The signed release job runs through manual dispatch on `main` with `build_release` enabled. It requires the `production` environment secrets `PRODUCTION_GOOGLE_SERVICES_JSON`, `PRODUCTION_ENV`, `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD`. The keystore uses the `upload` alias. The workflow builds the signed APK in the runner and has read-only repository permissions.

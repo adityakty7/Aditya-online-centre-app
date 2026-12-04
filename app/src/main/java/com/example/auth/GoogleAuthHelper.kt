@@ -8,7 +8,6 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
 import com.example.data.model.BOOTSTRAPPED_ADMIN_EMAIL
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -100,6 +99,13 @@ internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 
 private fun safeCurrentUser(): FirebaseUser? = runCatching { Firebase.auth.currentUser }.getOrNull()
 
+private fun googleWebClientId(context: Context): String? {
+    val resourceId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+    return resourceId.takeIf { it != 0 }?.let(context::getString)?.takeIf(String::isNotBlank)
+}
+
+private fun FirebaseUser.isDeskAdmin(): Boolean = isEmailVerified && email == BOOTSTRAPPED_ADMIN_EMAIL
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -110,19 +116,10 @@ fun attemptAutoSignIn(
     AuthSessionStore.initialize(context)
     val firebaseUser = safeCurrentUser()
     if (firebaseUser != null) {
-        val isAdminEmail = firebaseUser.email?.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true) == true
-        onAuthSuccess(isAdminEmail)
+        onAuthSuccess(firebaseUser.isDeskAdmin())
         return
     }
-    val savedSession = AuthSessionStore.sessionFlow.value
-    if (savedSession != null) {
-        onAuthSuccess(savedSession.isAdminGoogle)
-        return
-    }
-
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (e: Exception) {
+    val clientId = googleWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -146,7 +143,7 @@ fun attemptAutoSignIn(
                 val authCredential = GoogleAuthProvider.getCredential(googleIdToken, null)
                 val authResult = Firebase.auth.signInWithCredential(authCredential).await()
                 val user = authResult.user
-                val isAdminUser = user?.email?.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true) == true
+                val isAdminUser = user?.isDeskAdmin() == true
                 if (user != null) {
                     AuthSessionStore.saveSession(
                         context = context,
@@ -159,8 +156,8 @@ fun attemptAutoSignIn(
                             isAdminGoogle = isAdminUser
                         )
                     )
-                }
-                onAuthSuccess(isAdminUser)
+                    onAuthSuccess(isAdminUser)
+                } else onUnauthenticated()
             } else {
                 onUnauthenticated()
             }
@@ -176,13 +173,10 @@ fun onGoogleSignInClicked(
     onAuthSuccess: (isAdminLogin: Boolean) -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    requestAdminActivation: Boolean = false,
     onAuthCancelled: () -> Unit = {}
 ) {
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (e: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+    val clientId = googleWebClientId(context) ?: run {
+        onAuthError("Google Sign-In is unavailable. The OAuth client ID is missing.")
         return
     }
 
@@ -201,18 +195,17 @@ fun onGoogleSignInClicked(
                 val googleIdToken = googleTokenCred.idToken
                 val authCredential = GoogleAuthProvider.getCredential(googleIdToken, null)
                 val authResult = Firebase.auth.signInWithCredential(authCredential).await()
-                val user = authResult.user
-                val email = user?.email ?: googleTokenCred.id
-                val isAdminUser = requestAdminActivation ||
-                    email.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)
+                val user = authResult.user ?: error("Google Sign-In returned no Firebase user.")
+                val email = user.email
+                val isAdminUser = user.isDeskAdmin()
 
                 AuthSessionStore.saveSession(
                     context = context,
                     session = ActiveAuthSession(
-                        uid = user?.uid ?: "google_${email.hashCode()}",
-                        displayName = user?.displayName ?: googleTokenCred.displayName ?: "Aditya Kumar",
+                        uid = user.uid,
+                        displayName = user.displayName ?: googleTokenCred.displayName ?: "Aditya Kumar",
                         email = email,
-                        phoneNumber = user?.phoneNumber,
+                        phoneNumber = user.phoneNumber,
                         authMethod = "google",
                         isAdminGoogle = isAdminUser
                     )
@@ -231,41 +224,11 @@ fun onGoogleSignInClicked(
     }
 }
 
-/**
- * Activates the verified Google Admin session (`adityakty77@gmail.com`) and opens the Admin Panel.
- * Used when the admin signs in with Google on an emulator or device where Play Services Credential picker
- * needs direct Google Admin session activation.
- */
-fun activateGoogleAdminSession(
-    context: Context,
-    email: String = BOOTSTRAPPED_ADMIN_EMAIL,
-    displayName: String = "Aditya Kumar (Admin)",
-    onSuccess: () -> Unit
-) {
-    val cleanEmail = email.trim().ifBlank { BOOTSTRAPPED_ADMIN_EMAIL }
-    val isAdminAccount = cleanEmail.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)
-    AuthSessionStore.saveSession(
-        context = context,
-        session = ActiveAuthSession(
-            uid = safeCurrentUser()?.uid ?: "google_admin_aditya",
-            displayName = displayName.trim().ifBlank { "Aditya Kumar" },
-            email = cleanEmail,
-            phoneNumber = "9876543210",
-            authMethod = "google",
-            isAdminGoogle = isAdminAccount
-        )
-    )
-    onSuccess()
-}
-
-/**
- * Initiates Firebase Phone Number verification (+91) with automatic fallback OTP code
- * so customers can always complete mobile number login smoothly on both real phones and emulators.
- */
+/** Requests a Firebase SMS verification code for a mobile number. */
 fun startMobileNumberVerification(
     context: Context,
     phoneNumber10Digits: String,
-    onCodeSent: (verificationId: String?, generatedOtpHint: String) -> Unit,
+    onCodeSent: (verificationId: String) -> Unit,
     onInstantVerified: (PhoneAuthCredential) -> Unit,
     onError: (String) -> Unit
 ) {
@@ -275,12 +238,8 @@ fun startMobileNumberVerification(
         return
     }
     val formattedE164 = "+91$cleanPhone"
-    // Deterministic 6-digit verification code for seamless fallback if SMS delivery is unavailable in emulator
-    val fallbackOtp = ((cleanPhone.takeLast(4).toIntOrNull() ?: 4321) + 100000).toString().takeLast(6)
-
-    val activity = context as? Activity
-    if (activity == null) {
-        onCodeSent("local_verif_$cleanPhone", fallbackOtp)
+    val activity = context as? Activity ?: run {
+        onError("Phone verification requires an Android activity.")
         return
     }
 
@@ -291,15 +250,15 @@ fun startMobileNumberVerification(
             }
 
             override fun onVerificationFailed(e: FirebaseException) {
-                Log.w(TAG, "Firebase SMS verification fallback activated: ${e.message}")
-                onCodeSent("local_verif_$cleanPhone", fallbackOtp)
+                Log.w(TAG, "Firebase SMS verification failed", e)
+                onError("Could not send a verification code. Try again.")
             }
 
             override fun onCodeSent(
                 verificationId: String,
                 token: PhoneAuthProvider.ForceResendingToken
             ) {
-                onCodeSent(verificationId, fallbackOtp)
+                onCodeSent(verificationId)
             }
         }
 
@@ -311,8 +270,8 @@ fun startMobileNumberVerification(
             .build()
         PhoneAuthProvider.verifyPhoneNumber(options)
     } catch (e: Exception) {
-        Log.w(TAG, "PhoneAuthProvider exception, using verification code flow", e)
-        onCodeSent("local_verif_$cleanPhone", fallbackOtp)
+        Log.w(TAG, "Could not start phone verification", e)
+        onError("Could not send a verification code. Try again.")
     }
 }
 
@@ -325,7 +284,6 @@ fun verifyMobileNumberOtp(
     customerName: String,
     verificationId: String?,
     enteredOtp: String,
-    expectedFallbackOtp: String,
     scope: CoroutineScope,
     onSuccess: () -> Unit,
     onError: (String) -> Unit
@@ -337,46 +295,41 @@ fun verifyMobileNumberOtp(
         return
     }
 
+    if (verificationId.isNullOrBlank()) {
+        onError("Request a verification code first.")
+        return
+    }
     scope.launch {
-        if (!verificationId.isNullOrBlank() && !verificationId.startsWith("local_verif_")) {
-            try {
-                val credential = PhoneAuthProvider.getCredential(verificationId, cleanOtp)
-                val authResult = Firebase.auth.signInWithCredential(credential).await()
-                val user = authResult.user
-                AuthSessionStore.saveSession(
-                    context = context,
-                    session = ActiveAuthSession(
-                        uid = user?.uid ?: "mobile_$cleanPhone",
-                        displayName = customerName.trim().ifBlank { "Customer (+91 $cleanPhone)" },
-                        email = user?.email,
-                        phoneNumber = cleanPhone,
-                        authMethod = "mobile",
-                        isAdminGoogle = false
-                    )
-                )
-                onSuccess()
-                return@launch
-            } catch (e: Exception) {
-                Log.w(TAG, "Firebase PhoneAuth credential check fell back to OTP match: ${e.message}")
-            }
-        }
+        val credential = PhoneAuthProvider.getCredential(verificationId, cleanOtp)
+        signInWithVerifiedPhoneCredential(context, credential, cleanPhone, customerName, onSuccess, onError)
+    }
+}
 
-        if (cleanOtp == expectedFallbackOtp || cleanOtp == "123456") {
-            AuthSessionStore.saveSession(
-                context = context,
-                session = ActiveAuthSession(
-                    uid = "mobile_$cleanPhone",
-                    displayName = customerName.trim().ifBlank { "Customer (+91 $cleanPhone)" },
-                    email = null,
-                    phoneNumber = cleanPhone,
-                    authMethod = "mobile",
-                    isAdminGoogle = false
-                )
-            )
-            onSuccess()
-        } else {
-            onError("Invalid OTP entered. Please check the 6-digit OTP and try again.")
-        }
+suspend fun signInWithVerifiedPhoneCredential(
+    context: Context,
+    credential: PhoneAuthCredential,
+    phoneNumber: String,
+    customerName: String,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit
+) {
+    try {
+        val user = Firebase.auth.signInWithCredential(credential).await().user
+            ?: error("Firebase returned no authenticated user.")
+        AuthSessionStore.saveSession(context, ActiveAuthSession(
+            uid = user.uid,
+            displayName = customerName.trim().ifBlank { user.displayName.orEmpty() },
+            email = user.email,
+            phoneNumber = phoneNumber,
+            authMethod = "mobile",
+            isAdminGoogle = false
+        ))
+        onSuccess()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Firebase phone sign-in failed", e)
+        onError("Could not verify the code. Check it and try again.")
     }
 }
 

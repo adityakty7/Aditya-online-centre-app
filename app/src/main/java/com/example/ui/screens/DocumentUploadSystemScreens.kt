@@ -1,9 +1,6 @@
 package com.example.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -29,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -102,6 +100,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
@@ -124,7 +125,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.core.content.ContextCompat
 import com.example.data.model.CustomerDocument
 import com.example.data.model.DEFAULT_MAX_DOCUMENT_FILE_SIZE_BYTES
 import com.example.data.model.DocumentFilterCategory
@@ -133,8 +133,6 @@ import com.example.data.model.DocumentVerificationStatus
 import com.example.data.model.UploadDocumentTypeSpec
 import com.example.data.repository.DocumentStorageManager
 import com.example.data.repository.SelectedDocumentFile
-import com.example.data.repository.UploadProgressSnapshot
-import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -150,8 +148,8 @@ enum class DocumentUploadStep(val screenNumber: Int, val titleEn: String) {
     PREVIEW_AND_EDIT(4, "Preview Document"),
     DOCUMENT_DETAILS_FORM(5, "Document Details"),
     REVIEW_AND_UPLOAD(6, "Review & Upload"),
-    UPLOADING_PROGRESS(7, "Uploading Document"),
-    UPLOAD_SUCCESS(8, "Upload Successful!"),
+    UPLOADING_PROGRESS(7, "Saving document"),
+    UPLOAD_SUCCESS(8, "Document status"),
     MY_DOCUMENTS_LIST(9, "My Documents List"),
     DOCUMENT_DETAILS_OPTIONS(10, "Document Details")
 }
@@ -280,13 +278,13 @@ fun DocumentUploadSystemRootScreen(
     var isEnhanced by rememberSaveable { mutableStateOf(false) }
 
     // Upload progress state in Screen 7
-    var uploadProgress by remember { mutableStateOf(UploadProgressSnapshot(0, 0L, 482 * 1024L, 1.2f)) }
     var activeUploadJob by remember { mutableStateOf<Job?>(null) }
 
     // Selected document for Screen 8 (Success) and Screen 10 (Document Options)
+    var completedSave by remember { mutableStateOf<CustomerDocument?>(null) }
     var activeDocumentId by rememberSaveable { mutableStateOf("") }
     val activeDocument = remember(documents, activeDocumentId) {
-        documents.find { it.id == activeDocumentId } ?: documents.firstOrNull()
+        documents.find { it.id == activeDocumentId }
     }
 
     // Dialog states
@@ -356,66 +354,35 @@ fun DocumentUploadSystemRootScreen(
         currentStep = DocumentUploadStep.CHOOSE_FILE_CAPTURE
     }
 
-    // Helper to start the chunked upload on Screen 7
-    val triggerDocumentUpload: () -> Unit = {
-        val currentSpec = DocumentUploadCatalog.findByKey(selectedTypeKey)
-        val fileToUpload = selectedFile ?: DocumentStorageManager.createSampleDocumentFile(
-            typeKey = currentSpec.key,
-            titleEn = documentNameInput.ifBlank { currentSpec.titleEn }
-        )
-        selectedFile = fileToUpload
-        val targetDocId = replacingDocumentId.ifBlank {
-            "doc_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+    val triggerDocumentUpload: () -> Unit = save@{
+        val file = selectedFile?.copy(rotationDegrees = rotationDegrees, isCropped = isCropped, isEnhanced = isEnhanced) ?: run {
+            fileValidationError = if (isHindi) "फ़ाइल चुनें।" else "Choose a file."
+            return@save
         }
-
-        uploadProgress = UploadProgressSnapshot(
-            percent = 5,
-            bytesTransferred = fileToUpload.sizeBytes / 20L,
-            totalBytes = fileToUpload.sizeBytes,
-            speedMbps = 1.2f
-        )
+        val spec = DocumentUploadCatalog.findByKey(selectedTypeKey)
+        val documentId = replacingDocumentId.ifBlank { "doc_${UUID.randomUUID()}" }
+        replacingDocumentId = documentId
         currentStep = DocumentUploadStep.UPLOADING_PROGRESS
-
         activeUploadJob?.cancel()
         activeUploadJob = coroutineScope.launch {
-            val storeResult = DocumentStorageManager.storeDocumentWithProgress(
-                context = context,
-                userId = currentUserId,
-                documentId = targetDocId,
-                selectedFile = fileToUpload,
-                onProgress = { snapshot ->
-                    uploadProgress = snapshot
-                }
-            )
-            storeResult.fold(
-                onSuccess = { storedResult ->
+            DocumentStorageManager.storeDocumentLocally(context, currentUserId, documentId, file).fold(
+                onSuccess = { stored ->
                     onSaveOrReplaceDocument(
-                        replacingDocumentId,
-                        documentNameInput.trim().ifBlank { currentSpec.titleEn },
-                        selectedTypeKey,
-                        documentCategoryKey,
-                        documentCategoryLabel,
-                        storedResult.fileName,
-                        storedResult.fileFormat,
-                        storedResult.mimeType,
-                        storedResult.fileSizeBytes,
-                        storedResult.storagePath,
-                        storedResult.localFilePath,
-                        expiryDateInput.trim(),
-                        useForFutureOrders,
-                        attachToOrderId,
-                        attachToOrderNumber
-                    ) { savedDoc ->
-                        activeDocumentId = savedDoc.id
-                        replacingDocumentId = ""
+                        documentId, documentNameInput.trim().ifBlank { spec.titleEn },
+                        selectedTypeKey, documentCategoryKey, documentCategoryLabel,
+                        stored.fileName, stored.fileFormat, stored.mimeType, stored.fileSizeBytes,
+                        stored.storagePath, stored.localFilePath, expiryDateInput.trim(),
+                        useForFutureOrders, attachToOrderId, attachToOrderNumber
+                    ) { saved ->
+                        completedSave = saved
+                        activeDocumentId = saved.id
+                        replacingDocumentId = if (DocumentStorageManager.hasPrivateUpload(saved)) "" else saved.id
                         currentStep = DocumentUploadStep.UPLOAD_SUCCESS
                     }
                 },
                 onFailure = { error ->
-                    if (error !is kotlinx.coroutines.CancellationException) {
-                        fileValidationError = error.message ?: "Upload failed. Please try again."
-                        currentStep = DocumentUploadStep.REVIEW_AND_UPLOAD
-                    }
+                    fileValidationError = error.message ?: "Could not save the file. Try again."
+                    currentStep = DocumentUploadStep.REVIEW_AND_UPLOAD
                 }
             )
         }
@@ -445,34 +412,7 @@ fun DocumentUploadSystemRootScreen(
                 }
             )
         } else {
-            // In streaming/headless emulator where camera hardware returns null, generate high-res capture preview
-            val sample = DocumentStorageManager.createSampleDocumentFile(
-                typeKey = spec.key,
-                titleEn = documentNameInput.ifBlank { spec.titleEn }
-            )
-            selectedFile = sample
-            fileValidationError = null
-            rotationDegrees = 0
-            isCropped = false
-            isEnhanced = false
-            currentStep = DocumentUploadStep.PREVIEW_AND_EDIT
-        }
-    }
-
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            runCatching { cameraCaptureLauncher.launch(null) }.onFailure {
-                val spec = DocumentUploadCatalog.findByKey(selectedTypeKey)
-                selectedFile = DocumentStorageManager.createSampleDocumentFile(spec.key, spec.titleEn)
-                currentStep = DocumentUploadStep.PREVIEW_AND_EDIT
-            }
-        } else {
-            onStatusMessage("Camera permission denied. Using sample document capture preview.")
-            val spec = DocumentUploadCatalog.findByKey(selectedTypeKey)
-            selectedFile = DocumentStorageManager.createSampleDocumentFile(spec.key, spec.titleEn)
-            currentStep = DocumentUploadStep.PREVIEW_AND_EDIT
+            fileValidationError = if (isHindi) "फ़ोटो नहीं ली गई।" else "No photo captured."
         }
     }
 
@@ -585,17 +525,8 @@ fun DocumentUploadSystemRootScreen(
                         validationError = fileValidationError,
                         onBack = { currentStep = DocumentUploadStep.SELECT_DOCUMENT_TYPE },
                         onLaunchCamera = {
-                            val hasCameraPerm = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.CAMERA
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (hasCameraPerm) {
-                                runCatching { cameraCaptureLauncher.launch(null) }.onFailure {
-                                    selectedFile = DocumentStorageManager.createSampleDocumentFile(spec.key, spec.titleEn)
-                                    currentStep = DocumentUploadStep.PREVIEW_AND_EDIT
-                                }
-                            } else {
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            runCatching { cameraCaptureLauncher.launch(null) }.onFailure {
+                                fileValidationError = if (isHindi) "कैमरा नहीं खुल सका।" else "Could not open the camera."
                             }
                         },
                         onLaunchGallery = {
@@ -604,8 +535,7 @@ fun DocumentUploadSystemRootScreen(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             }.onFailure {
-                                selectedFile = DocumentStorageManager.createSampleDocumentFile(spec.key, spec.titleEn)
-                                currentStep = DocumentUploadStep.PREVIEW_AND_EDIT
+                                fileValidationError = "Could not open the file picker or camera."
                             }
                         },
                         onLaunchPdfPicker = {
@@ -614,37 +544,15 @@ fun DocumentUploadSystemRootScreen(
                                     arrayOf("application/pdf", "image/jpeg", "image/png")
                                 )
                             }.onFailure {
-                                selectedFile = DocumentStorageManager.createSampleDocumentFile(
-                                    typeKey = spec.key,
-                                    titleEn = spec.titleEn,
-                                    format = "PDF",
-                                    sizeBytes = 410 * 1024L
-                                )
-                                currentStep = DocumentUploadStep.PREVIEW_AND_EDIT
+                                fileValidationError = "Could not open the file picker or camera."
                             }
-                        },
-                        onUseSampleDocument = { format ->
-                            selectedFile = DocumentStorageManager.createSampleDocumentFile(
-                                typeKey = spec.key,
-                                titleEn = documentNameInput.ifBlank { spec.titleEn },
-                                format = format,
-                                sizeBytes = 482 * 1024L
-                            )
-                            fileValidationError = null
-                            rotationDegrees = 0
-                            isCropped = false
-                            isEnhanced = false
-                            currentStep = DocumentUploadStep.PREVIEW_AND_EDIT
                         }
                     )
                 }
 
                 DocumentUploadStep.PREVIEW_AND_EDIT -> {
                     val spec = DocumentUploadCatalog.findByKey(selectedTypeKey)
-                    val effectiveFile = selectedFile ?: DocumentStorageManager.createSampleDocumentFile(
-                        typeKey = spec.key,
-                        titleEn = documentNameInput.ifBlank { spec.titleEn }
-                    )
+                    val effectiveFile = selectedFile ?: return@AnimatedContent
                     Screen4PreviewAndEdit(
                         isHindi = isHindi,
                         documentTypeSpec = spec,
@@ -713,10 +621,7 @@ fun DocumentUploadSystemRootScreen(
 
                 DocumentUploadStep.REVIEW_AND_UPLOAD -> {
                     val spec = DocumentUploadCatalog.findByKey(selectedTypeKey)
-                    val effectiveFile = selectedFile ?: DocumentStorageManager.createSampleDocumentFile(
-                        typeKey = spec.key,
-                        titleEn = documentNameInput.ifBlank { spec.titleEn }
-                    )
+                    val effectiveFile = selectedFile ?: return@AnimatedContent
                     Screen6ReviewAndUpload(
                         isHindi = isHindi,
                         documentTypeSpec = spec,
@@ -732,35 +637,18 @@ fun DocumentUploadSystemRootScreen(
                 }
 
                 DocumentUploadStep.UPLOADING_PROGRESS -> {
-                    val spec = DocumentUploadCatalog.findByKey(selectedTypeKey)
-                    Screen7UploadingProgress(
-                        isHindi = isHindi,
-                        documentName = documentNameInput.ifBlank { spec.titleEn },
-                        progressSnapshot = uploadProgress,
-                        onCancelUpload = {
-                            activeUploadJob?.cancel()
-                            activeUploadJob = null
-                            onStatusMessage("Document upload cancelled safely.")
-                            currentStep = DocumentUploadStep.REVIEW_AND_UPLOAD
-                        }
-                    )
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(if (isHindi) "दस्तावेज़ प्रोसेस हो रहा है…" else "Processing document…")
+                    }
                 }
 
                 DocumentUploadStep.UPLOAD_SUCCESS -> {
-                    val uploadedDoc = activeDocument ?: CustomerDocument(
-                        id = activeDocumentId.ifBlank { "doc_uploaded" },
-                        documentName = documentNameInput,
-                        documentTypeKey = selectedTypeKey,
-                        categoryKey = documentCategoryKey,
-                        categoryLabel = documentCategoryLabel,
-                        fileName = selectedFile?.fileName ?: "aadhaar.jpg",
-                        fileFormat = selectedFile?.fileFormat ?: "JPG",
-                        fileSizeBytes = selectedFile?.sizeBytes ?: 482 * 1024L
-                    )
+                    val uploadedDoc = completedSave ?: return@AnimatedContent
                     Screen8UploadSuccess(
                         isHindi = isHindi,
                         uploadedDocument = uploadedDoc,
-                        attachToOrderNumber = attachToOrderNumber,
+                        attachToOrderNumber = "",
+                        onRetrySend = { currentStep = DocumentUploadStep.REVIEW_AND_UPLOAD },
                         onViewDocument = {
                             activeDocumentId = uploadedDoc.id
                             currentStep = DocumentUploadStep.DOCUMENT_DETAILS_OPTIONS
@@ -832,6 +720,20 @@ fun DocumentUploadSystemRootScreen(
                                     }
                                 )
                             },
+                            onRetrySend = {
+                                currentStep = DocumentUploadStep.UPLOADING_PROGRESS
+                                onSaveOrReplaceDocument(
+                                    targetDoc.id, targetDoc.documentName, targetDoc.documentTypeKey,
+                                    targetDoc.categoryKey, targetDoc.categoryLabel,
+                                    targetDoc.fileName, targetDoc.fileFormat, targetDoc.mimeType,
+                                    targetDoc.fileSizeBytes, "", targetDoc.localFilePath,
+                                    targetDoc.expiryDate, targetDoc.saveForFutureOrders,
+                                    attachToOrderId, attachToOrderNumber
+                                ) { saved ->
+                                    activeDocumentId = saved.id
+                                    currentStep = DocumentUploadStep.DOCUMENT_DETAILS_OPTIONS
+                                }
+                            },
                             onReplaceDocument = {
                                 val spec = DocumentUploadCatalog.findByKey(targetDoc.documentTypeKey)
                                 selectDocumentTypeAndProceed(spec, targetDoc.id)
@@ -865,6 +767,7 @@ fun DocumentUploadSystemRootScreen(
     if (showFullDocumentPreviewDialog && activeDocument != null) {
         FullDocumentViewerDialog(
             document = activeDocument,
+            currentUserId = currentUserId,
             onDismiss = { showFullDocumentPreviewDialog = false }
         )
     }
@@ -1098,7 +1001,7 @@ private fun Screen1MyDocumentsHome(
                         tint = DocNeonCyan
                     )
                     Text(
-                        text = "Uploading or selecting document for Order $attachToOrderNumber",
+                        text = "Select a document for Order $attachToOrderNumber",
                         color = DocTextWhite,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -1215,7 +1118,7 @@ private fun MyDocumentGridCard(
     onClick: () -> Unit
 ) {
     val isUploaded = uploadedDoc != null
-    val statusEnum = uploadedDoc?.verificationEnum
+    val statusEnum = uploadedDoc?.takeIf(DocumentStorageManager::hasPrivateUpload)?.verificationEnum
     val borderBrush = if (isUploaded) {
         NeonCardBorderBrush
     } else {
@@ -1280,7 +1183,7 @@ private fun MyDocumentGridCard(
                     }
                 } else {
                     Text(
-                        text = "Not uploaded",
+                        text = if (uploadedDoc != null) "Saved here · Not sent" else "Not uploaded",
                         color = DocTextSecondary.copy(alpha = 0.75f),
                         fontSize = 11.sp
                     )
@@ -1445,8 +1348,7 @@ private fun Screen3ChooseFileCapture(
     onBack: () -> Unit,
     onLaunchCamera: () -> Unit,
     onLaunchGallery: () -> Unit,
-    onLaunchPdfPicker: () -> Unit,
-    onUseSampleDocument: (format: String) -> Unit
+    onLaunchPdfPicker: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -1470,7 +1372,7 @@ private fun Screen3ChooseFileCapture(
                 .height(176.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(DocCardSurface.copy(alpha = 0.85f))
-                .clickable { onUseSampleDocument("JPG") }
+
                 .testTag("doc_choose_file_box"),
             contentAlignment = Alignment.Center
         ) {
@@ -1610,31 +1512,7 @@ private fun Screen3ChooseFileCapture(
                 )
             }
 
-            OutlinedButton(
-                onClick = { onUseSampleDocument("JPG") },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("doc_use_sample_file_button"),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, DocNeonPurple.copy(alpha = 0.65f))
-            ) {
-                Icon(
-                    imageVector = Icons.Default.VerifiedUser,
-                    contentDescription = null,
-                    tint = DocNeonPurple,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Sample ${documentTypeSpec.shortLabel}",
-                    color = DocTextWhite,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+
         }
 
         if (!validationError.isNullOrBlank()) {
@@ -2301,10 +2179,10 @@ private fun Screen6ReviewAndUpload(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(52.dp)
+                    .heightIn(min = 52.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(NeonPrimaryButtonBrush)
-                    .clickable(onClick = onConfirmUpload)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onConfirmUpload)
                     .testTag("doc_confirm_upload_button"),
                 contentAlignment = Alignment.Center
             ) {
@@ -2356,164 +2234,16 @@ private fun ReviewSummaryRow(label: String, value: String) {
 // ============================================================================
 
 @Composable
-private fun Screen7UploadingProgress(
-    isHindi: Boolean,
-    documentName: String,
-    progressSnapshot: UploadProgressSnapshot,
-    onCancelUpload: () -> Unit
-) {
-    val animatedFraction by animateFloatAsState(
-        targetValue = (progressSnapshot.percent / 100f).coerceIn(0.05f, 1f),
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "upload_progress_anim"
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 12.dp)
-            .testTag("doc_screen_7_uploading"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        DocumentWizardTopBar(
-            title = if (isHindi) "दस्तावेज़ अपलोड हो रहा है" else "Uploading Document",
-            onBack = onCancelUpload
-        )
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(22.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            // Glowing Cloud Icon
-            Icon(
-                imageVector = Icons.Default.CloudUpload,
-                contentDescription = "Uploading",
-                tint = DocNeonCyan,
-                modifier = Modifier.size(72.dp)
-            )
-
-            // Neon Circular Progress Ring with Percentage matching Screen 7 reference
-            Box(
-                modifier = Modifier.size(150.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokeWidth = 12.dp.toPx()
-                    drawArc(
-                        color = DocCardElevated,
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                    )
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            colors = listOf(DocNeonCyan, DocElectricBlue, DocNeonPurple, DocNeonCyan)
-                        ),
-                        startAngle = -90f,
-                        sweepAngle = 360f * animatedFraction,
-                        useCenter = false,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                    )
-                }
-                Text(
-                    text = "${progressSnapshot.percent}%",
-                    color = DocTextWhite,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 30.sp
-                )
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "Uploading $documentName...",
-                    color = DocTextWhite,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = if (isHindi) {
-                        "कृपया प्रतीक्षा करें, ऐप बंद न करें।"
-                    } else {
-                        "Please wait, do not close the app."
-                    },
-                    color = DocTextSecondary,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            // Linear Progress Bar + KB of KB & Speed readout matching Screen 7 reference
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                LinearProgressIndicator(
-                    progress = { animatedFraction },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(6.dp)),
-                    color = DocNeonCyan,
-                    trackColor = DocCardElevated
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    val transferredKb = (progressSnapshot.bytesTransferred / 1024L).coerceAtLeast(1L)
-                    val totalKb = (progressSnapshot.totalBytes / 1024L).coerceAtLeast(1L)
-                    Text(
-                        text = "$transferredKb KB of $totalKb KB",
-                        color = DocTextSecondary,
-                        fontSize = 12.sp
-                    )
-                    Text(
-                        text = "${progressSnapshot.speedMbps} MB/s",
-                        color = DocTextSecondary,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        }
-
-        OutlinedButton(
-            onClick = onCancelUpload,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("doc_cancel_upload_button"),
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, DocBorderSubtle)
-        ) {
-            Text(
-                text = if (isHindi) "अपलोड रद्द करें" else "Cancel Upload",
-                color = DocTextSecondary,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-    }
-}
-
-// ============================================================================
-// SCREEN 8: UPLOAD SUCCESS
-// ============================================================================
-
-@Composable
 private fun Screen8UploadSuccess(
     isHindi: Boolean,
     uploadedDocument: CustomerDocument,
     attachToOrderNumber: String,
+    onRetrySend: () -> Unit,
     onViewDocument: () -> Unit,
     onUploadAnother: () -> Unit,
     onBackToDocumentsOrOrder: () -> Unit
 ) {
+    val sent = DocumentStorageManager.hasPrivateUpload(uploadedDocument)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -2568,7 +2298,7 @@ private fun Screen8UploadSuccess(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.Check,
-                        contentDescription = "Upload Successful",
+                        contentDescription = null,
                         tint = DocVerifiedGreen,
                         modifier = Modifier.size(42.dp)
                     )
@@ -2581,17 +2311,18 @@ private fun Screen8UploadSuccess(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = if (isHindi) "अपलोड सफल रहा!" else "Upload Successful!",
+                text = if (sent) {
+                    if (isHindi) "दस्तावेज़ भेजा गया" else "Document uploaded"
+                } else if (isHindi) "फ़ोन पर सेव है" else "Saved on this phone",
                 color = DocTextWhite,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 24.sp
             )
             Text(
-                text = if (isHindi) {
-                    "आपका दस्तावेज़ सफलतापूर्वक अपलोड हो गया है।"
-                } else {
-                    "Your document has been uploaded successfully."
-                },
+                text = if (sent) {
+                    if (isHindi) "सत्यापन लंबित" else "Verification pending"
+                } else if (isHindi) "फ़ोन पर सेव है, भेजा नहीं गया।" else "Saved on this phone, not sent.",
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = DocTextSecondary,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center
@@ -2638,7 +2369,7 @@ private fun Screen8UploadSuccess(
                         fontSize = 12.sp
                     )
                     Text(
-                        text = "Uploaded on ${uploadedDocument.formattedUploadedDate()}",
+                        text = if (sent) uploadedDocument.fileName else if (isHindi) "भेजा नहीं गया" else "Not sent",
                         color = DocTextSecondary,
                         fontSize = 11.sp
                     )
@@ -2647,6 +2378,12 @@ private fun Screen8UploadSuccess(
         }
 
         Spacer(modifier = Modifier.height(4.dp))
+
+        if (!sent) {
+            OutlinedButton(onClick = onRetrySend) {
+                Text(if (isHindi) "फिर भेजें" else "Retry sending")
+            }
+        }
 
         // Primary CTA: "View Document"
         NeonGradientPrimaryButton(
@@ -2838,7 +2575,7 @@ private fun DocumentListRowCard(
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val statusEnum = uploadedDoc?.verificationEnum
+    val statusEnum = uploadedDoc?.takeIf(DocumentStorageManager::hasPrivateUpload)?.verificationEnum
 
     Surface(
         modifier = Modifier
@@ -2897,7 +2634,7 @@ private fun DocumentListRowCard(
                     }
                 } else {
                     Text(
-                        text = "Not uploaded",
+                        text = if (uploadedDoc != null) "Saved here · Not sent" else "Not uploaded",
                         color = DocTextSecondary,
                         fontSize = 12.sp
                     )
@@ -3009,12 +2746,14 @@ private fun Screen10DocumentDetailsOptions(
     onViewDocument: () -> Unit,
     onDownloadDocument: () -> Unit,
     onReplaceDocument: () -> Unit,
+    onRetrySend: () -> Unit,
     onShareDocument: () -> Unit,
     onDeleteDocument: () -> Unit,
     onAdminVerifyOrReject: (statusKey: String, remarks: String) -> Unit
 ) {
     var adminRemarksInput by remember(document.id) { mutableStateOf(document.adminRemarks) }
     val statusEnum = document.verificationEnum
+    val uploaded = DocumentStorageManager.hasPrivateUpload(document)
 
     Column(
         modifier = Modifier
@@ -3075,7 +2814,7 @@ private fun Screen10DocumentDetailsOptions(
                         fontSize = 13.sp
                     )
                     Text(
-                        text = "Uploaded on ${document.formattedUploadedDate().substringBefore(",")}",
+                        text = "Saved on ${document.formattedUploadedDate().substringBefore(",")}",
                         color = DocTextSecondary,
                         fontSize = 12.sp
                     )
@@ -3214,6 +2953,15 @@ private fun Screen10DocumentDetailsOptions(
                     testTag = "doc_action_download"
                 )
                 HorizontalDivider(color = DocBorderSubtle.copy(alpha = 0.5f))
+                if (!uploaded && document.localFilePath.isNotBlank()) {
+                    DocumentOptionActionRow(
+                        icon = Icons.Default.CloudUpload,
+                        label = if (isHindi) "फ़ोन पर सेव है · फिर भेजें" else "Saved on this phone · Retry sending",
+                        tint = DocTextWhite,
+                        onClick = onRetrySend,
+                        testTag = "doc_action_retry_send"
+                    )
+                }
                 DocumentOptionActionRow(
                     icon = Icons.Default.FindReplace,
                     label = if (isHindi) "दस्तावेज़ बदलें (Replace Document)" else "Replace Document",
@@ -3241,7 +2989,7 @@ private fun Screen10DocumentDetailsOptions(
         }
 
         // Admin Verification Controls (visible when Admin is signed in / active)
-        if (isAdmin) {
+        if (isAdmin && uploaded) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = DocCardElevated,
@@ -4072,14 +3820,39 @@ private fun RealisticDocumentCardCanvasPreview(
 @Composable
 private fun FullDocumentViewerDialog(
     document: CustomerDocument,
+    currentUserId: String,
     onDismiss: () -> Unit
 ) {
-    val spec = DocumentUploadCatalog.findByKey(document.documentTypeKey)
-    val localBitmap = remember(document.localFilePath) {
-        if (document.localFilePath.isNotBlank()) {
-            val f = File(document.localFilePath)
-            if (f.exists()) runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() else null
-        } else null
+    val context = LocalContext.current
+    var bytes by remember(document) { mutableStateOf<ByteArray?>(null) }
+    var loading by remember(document) { mutableStateOf(true) }
+    var pageIndex by remember(document) { mutableStateOf(0) }
+    var preview by remember(document) {
+        mutableStateOf<com.example.data.repository.DocumentPreview?>(null)
+    }
+    LaunchedEffect(document, currentUserId) {
+        try {
+            bytes = kotlinx.coroutines.withTimeout(15_000) {
+                DocumentStorageManager.readPrivateDocument(document, currentUserId)
+            }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            bytes = null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            bytes = null
+        } finally {
+            if (bytes == null) loading = false
+        }
+    }
+    LaunchedEffect(bytes, pageIndex) {
+        val contents = bytes ?: return@LaunchedEffect
+        loading = true
+        try {
+            preview = DocumentStorageManager.renderPrivateDocumentPage(context, document, contents, pageIndex)
+        } finally {
+            loading = false
+        }
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -4095,6 +3868,7 @@ private fun FullDocumentViewerDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -4103,7 +3877,7 @@ private fun FullDocumentViewerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(
                             text = document.documentName,
                             color = DocTextWhite,
@@ -4134,9 +3908,10 @@ private fun FullDocumentViewerDialog(
                         .border(1.dp, DocBorderSubtle, RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (localBitmap != null) {
+                    val image = preview?.bitmap
+                    if (image != null) {
                         Image(
-                            bitmap = localBitmap.asImageBitmap(),
+                            bitmap = image.asImageBitmap(),
                             contentDescription = document.documentName,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -4144,18 +3919,24 @@ private fun FullDocumentViewerDialog(
                                 .padding(8.dp)
                         )
                     } else {
-                        RealisticDocumentCardCanvasPreview(
-                            spec = spec,
-                            selectedFile = DocumentStorageManager.createSampleDocumentFile(
-                                typeKey = document.documentTypeKey,
-                                titleEn = document.documentName,
-                                format = document.fileFormat,
-                                sizeBytes = document.fileSizeBytes
-                            ),
-                            rotationDegrees = 0,
-                            isCropped = false,
-                            isEnhanced = true
-                        )
+                        Text(if (loading) "Opening document…" else "Document unavailable", color = DocTextWhite)
+                    }
+                }
+
+                val pageCount = preview?.pageCount ?: 0
+                if (pageCount > 1) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(onClick = { pageIndex-- }, enabled = !loading && pageIndex > 0) {
+                            Text("Previous")
+                        }
+                        Text("Page ${pageIndex + 1} of $pageCount", color = DocTextWhite)
+                        OutlinedButton(onClick = { pageIndex++ }, enabled = !loading && pageIndex < pageCount - 1) {
+                            Text("Next")
+                        }
                     }
                 }
 
@@ -4166,7 +3947,7 @@ private fun FullDocumentViewerDialog(
                         fontSize = 12.sp
                     )
                     Text(
-                        text = "Uploaded: ${document.formattedUploadedDate()}",
+                        text = if (DocumentStorageManager.hasPrivateUpload(document)) "Verification: ${document.verificationEnum.labelEn}" else "Saved on this phone, not sent",
                         color = DocTextSecondary,
                         fontSize = 12.sp
                     )

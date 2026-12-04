@@ -6,16 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -89,6 +82,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -120,8 +117,6 @@ import com.example.data.model.ServiceItem
 import com.example.data.model.ServiceOrder
 import com.example.data.model.ServicePaymentBreakdown
 import com.example.data.repository.ReceiptPdfGenerator
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 // ============================================================================
@@ -241,16 +236,16 @@ fun OnlinePaymentAndReceiptFlowScreen(
 
     // Editable order & customer state across screens 1-5
     var customerName by rememberSaveable {
-        mutableStateOf(activePayment?.customerName?.ifBlank { defaultCustomerName } ?: defaultCustomerName.ifBlank { "Rohan Kumar" })
+        mutableStateOf(activePayment?.customerName?.ifBlank { defaultCustomerName } ?: defaultCustomerName)
     }
     var customerPhone by rememberSaveable {
-        mutableStateOf(activePayment?.customerPhone?.ifBlank { defaultCustomerPhone } ?: defaultCustomerPhone.ifBlank { "9876543210" })
+        mutableStateOf(activePayment?.customerPhone?.ifBlank { defaultCustomerPhone } ?: defaultCustomerPhone)
     }
     var customerEmail by rememberSaveable {
-        mutableStateOf(activePayment?.customerEmail?.ifBlank { defaultCustomerEmail } ?: defaultCustomerEmail.ifBlank { "customer@adityaonline.in" })
+        mutableStateOf(activePayment?.customerEmail?.ifBlank { defaultCustomerEmail } ?: defaultCustomerEmail)
     }
     var applicantNotes by rememberSaveable {
-        mutableStateOf(activeOrder?.applicantDetailsSummary ?: "Apply for ${service.title} with verified documents")
+        mutableStateOf(activeOrder?.applicantDetailsSummary ?: "Apply for ${service.title}")
     }
     var couponCode by rememberSaveable { mutableStateOf(activePayment?.couponCode.orEmpty()) }
     var discountAmount by rememberSaveable { mutableStateOf(activePayment?.discountAmount ?: 0) }
@@ -267,53 +262,17 @@ fun OnlinePaymentAndReceiptFlowScreen(
         )
     }
 
-    // Resolve effective PaymentRecord for screens 4..10
-    val effectivePayment = remember(
-        activePayment,
-        activeOrder,
-        service,
-        customerName,
-        customerPhone,
-        customerEmail,
-        breakdown,
-        selectedMethod,
-        paymentSettings
-    ) {
-        if (activePayment != null && (activePayment.serviceId == service.id || initialStepNumber >= 6)) {
-            activePayment
-        } else if (activeOrder != null) {
-            ReceiptPdfGenerator.buildPaymentRecordFromOrder(activeOrder, paymentSettings)
-        } else {
-            val previewOrderNo = "AOC202610311234"
-            PaymentRecord(
-                id = "pay_preview_${service.id}",
-                paymentId = "pay_preview_${service.id}",
-                orderId = "ord_preview_${service.id}",
-                orderNumber = previewOrderNo,
-                receiptNumber = "AOC-R-20261031-001",
-                userId = "customer_session",
-                customerName = customerName,
-                customerPhone = customerPhone,
-                customerEmail = customerEmail,
-                serviceId = service.id,
-                serviceTitle = service.title.ifBlank { "Bihar Scholarship Form" },
-                serviceCategory = service.category,
-                serviceCharge = breakdown.serviceCharge,
-                governmentFee = breakdown.governmentFeeApplied,
-                governmentFeeNote = breakdown.governmentFeeRangeLabel,
-                additionalCharges = breakdown.additionalCharges,
-                taxAmount = breakdown.taxAmount,
-                discountAmount = breakdown.discountAmount,
-                couponCode = breakdown.couponCode,
-                finalPayableAmount = breakdown.finalPayableAmount,
-                paymentMethod = selectedMethod.key,
-                upiIdUsed = paymentSettings.upiId.ifBlank { "adityaonlinecenter@okaxis" },
-                transactionReference = "T261031094125",
-                paymentTimestampText = "31 Oct 2026, 09:41 AM",
-                paymentStatus = PaymentStatusType.PAID.key,
-                orderStatusSnapshot = OrderStatusType.ORDER_RECEIVED.key
-            )
-        }
+    var confirmedPayment by remember { mutableStateOf<PaymentRecord?>(null) }
+    val effectivePayment = activePayment?.takeIf {
+        it.orderId.isNotBlank() && (it.orderId == activeOrder?.id || it.orderId == confirmedPayment?.orderId)
+    }?.takeIf { it.updatedAt != null && (confirmedPayment?.updatedAt?.let { local -> it.updatedAt >= local } ?: true) } ?: confirmedPayment
+    val displayStep = when {
+        effectivePayment == null && currentStep.stepNumber >= 4 -> OnlinePaymentScreenStep.SCREEN_3_PAYMENT_METHOD
+        currentStep.stepNumber in 4..5 && effectivePayment?.upiIdUsed.isNullOrBlank() ->
+            OnlinePaymentScreenStep.SCREEN_7_ORDER_CONFIRMATION
+        currentStep == OnlinePaymentScreenStep.SCREEN_6_PAYMENT_SUCCESS &&
+            effectivePayment?.parsedStatus != PaymentStatusType.PAID -> OnlinePaymentScreenStep.SCREEN_7_ORDER_CONFIRMATION
+        else -> currentStep
     }
 
     // PDF download & share helpers
@@ -386,13 +345,13 @@ fun OnlinePaymentAndReceiptFlowScreen(
         ) {
             // Interactive 10-Screen Step Selector Bar (Allows instant navigation & full visibility of all 10 screens)
             PaymentTenScreenStepperBar(
-                currentStep = currentStep,
+                currentStep = displayStep,
                 isHindi = isHindi,
                 onSelectStep = { currentStep = it }
             )
 
             AnimatedContent(
-                targetState = currentStep,
+                targetState = displayStep,
                 transitionSpec = {
                     fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
                 },
@@ -466,8 +425,15 @@ fun OnlinePaymentAndReceiptFlowScreen(
                             isHindi = isHindi,
                             onSelectMethod = { selectedMethod = it },
                             onBack = { currentStep = OnlinePaymentScreenStep.SCREEN_2_ORDER_SUMMARY },
-                            onProceedToPay = {
-                                val docRefs = customerDocuments.take(5).map { it.toOrderAttachmentReference() }
+                            onProceedToPay = proceed@{
+                                if (effectivePayment != null) {
+                                    currentStep = if (effectivePayment.parsedStatus == PaymentStatusType.INITIATED &&
+                                        effectivePayment.upiIdUsed.isNotBlank()) {
+                                        OnlinePaymentScreenStep.SCREEN_4_UPI_PAYMENT
+                                    } else OnlinePaymentScreenStep.SCREEN_7_ORDER_CONFIRMATION
+                                    return@proceed
+                                }
+                                val docRefs = emptyList<String>()
                                 onInitiateOrderAndPayment(
                                     customerName,
                                     customerPhone,
@@ -477,7 +443,8 @@ fun OnlinePaymentAndReceiptFlowScreen(
                                     breakdown.discountAmount,
                                     breakdown.couponCode,
                                     selectedMethod
-                                ) { _, _ ->
+                                ) { _, savedPayment ->
+                                    confirmedPayment = savedPayment
                                     currentStep = OnlinePaymentScreenStep.SCREEN_4_UPI_PAYMENT
                                 }
                             }
@@ -485,8 +452,9 @@ fun OnlinePaymentAndReceiptFlowScreen(
                     }
 
                     OnlinePaymentScreenStep.SCREEN_4_UPI_PAYMENT -> {
+                        val payment = effectivePayment ?: return@AnimatedContent
                         PaymentScreen4UpiPayment(
-                            payment = effectivePayment,
+                            payment = payment,
                             paymentSettings = paymentSettings,
                             isHindi = isHindi,
                             onCopyUpiId = { upi ->
@@ -496,11 +464,11 @@ fun OnlinePaymentAndReceiptFlowScreen(
                             onLaunchUpiApp = { appName, packageHint ->
                                 launchUpiPaymentIntent(
                                     context = context,
-                                    upiId = paymentSettings.upiId.ifBlank { "adityaonlinecenter@okaxis" },
+                                    upiId = payment.upiIdUsed,
                                     payeeName = paymentSettings.payeeDisplayName.ifBlank { "Aditya Online Center" },
-                                    amount = effectivePayment.finalPayableAmount,
-                                    orderNumber = effectivePayment.orderNumber,
-                                    serviceTitle = effectivePayment.serviceTitle,
+                                    amount = payment.finalPayableAmount,
+                                    orderNumber = payment.orderId,
+                                    serviceTitle = payment.serviceTitle,
                                     packageNameHint = packageHint,
                                     onStatus = onStatusMessage
                                 )
@@ -513,37 +481,39 @@ fun OnlinePaymentAndReceiptFlowScreen(
                     }
 
                     OnlinePaymentScreenStep.SCREEN_5_VERIFYING_PAYMENT -> {
+                        val payment = effectivePayment ?: return@AnimatedContent
                         PaymentScreen5VerifyingPayment(
-                            payment = effectivePayment,
+                            payment = payment,
                             isHindi = isHindi,
                             isAdminUser = isAdminUser,
                             onBack = { currentStep = OnlinePaymentScreenStep.SCREEN_4_UPI_PAYMENT },
                             onSubmitManualVerification = { utr, timestampText, screenshotUri ->
                                 onSubmitManualPaymentClaim(
-                                    effectivePayment.effectiveId,
-                                    effectivePayment.orderId,
+                                    payment.effectiveId,
+                                    payment.orderId,
                                     utr,
                                     timestampText,
                                     screenshotUri,
                                     selectedMethod
-                                ) {
+                                ) { submitted ->
+                                    confirmedPayment = submitted
                                     currentStep = OnlinePaymentScreenStep.SCREEN_7_ORDER_CONFIRMATION
                                 }
                             },
                             onAdminApproveNow = { utr ->
                                 onAdminVerifyPayment(
-                                    effectivePayment.effectiveId,
+                                    payment.effectiveId,
                                     PaymentStatusType.PAID,
-                                    "Verified by Admin Desk (UTR: ${utr.ifBlank { effectivePayment.transactionReference }})"
+                                    "Verified by Admin Desk (UTR: ${utr.ifBlank { payment.transactionReference }})"
                                 )
-                                currentStep = OnlinePaymentScreenStep.SCREEN_6_PAYMENT_SUCCESS
                             }
                         )
                     }
 
                     OnlinePaymentScreenStep.SCREEN_6_PAYMENT_SUCCESS -> {
+                        val payment = effectivePayment ?: return@AnimatedContent
                         PaymentScreen6PaymentSuccess(
-                            payment = effectivePayment,
+                            payment = payment,
                             isHindi = isHindi,
                             isAdminUser = isAdminUser,
                             onCopyOrderId = { ordNo ->
@@ -552,7 +522,7 @@ fun OnlinePaymentAndReceiptFlowScreen(
                             },
                             onAdminMarkPaid = {
                                 onAdminVerifyPayment(
-                                    effectivePayment.effectiveId,
+                                    payment.effectiveId,
                                     PaymentStatusType.PAID,
                                     "Verified via Admin Quick Action"
                                 )
@@ -568,8 +538,9 @@ fun OnlinePaymentAndReceiptFlowScreen(
                     }
 
                     OnlinePaymentScreenStep.SCREEN_7_ORDER_CONFIRMATION -> {
+                        val payment = effectivePayment ?: return@AnimatedContent
                         PaymentScreen7OrderConfirmation(
-                            payment = effectivePayment,
+                            payment = payment,
                             isHindi = isHindi,
                             onCopyOrderId = { ordNo ->
                                 copyToClipboard(context, "Order ID", ordNo)
@@ -585,14 +556,15 @@ fun OnlinePaymentAndReceiptFlowScreen(
                     }
 
                     OnlinePaymentScreenStep.SCREEN_8_DIGITAL_RECEIPT -> {
+                        val payment = effectivePayment ?: return@AnimatedContent
                         PaymentScreen8DigitalReceipt(
-                            payment = effectivePayment,
+                            payment = payment,
                             businessSettings = businessSettings,
                             paymentSettings = paymentSettings,
                             isHindi = isHindi,
                             onBack = { currentStep = OnlinePaymentScreenStep.SCREEN_7_ORDER_CONFIRMATION },
-                            onDownloadPdf = { triggerDownloadPdf(effectivePayment) },
-                            onShareReceipt = { triggerSharePdf(effectivePayment) },
+                            onDownloadPdf = { triggerDownloadPdf(payment) },
+                            onShareReceipt = { triggerSharePdf(payment) },
                             onOpenReceiptOptions = {
                                 currentStep = OnlinePaymentScreenStep.SCREEN_10_RECEIPT_OPTIONS
                             }
@@ -600,8 +572,9 @@ fun OnlinePaymentAndReceiptFlowScreen(
                     }
 
                     OnlinePaymentScreenStep.SCREEN_9_ORDER_TRACKING -> {
+                        val payment = effectivePayment ?: return@AnimatedContent
                         PaymentScreen9OrderTracking(
-                            payment = effectivePayment,
+                            payment = payment,
                             order = activeOrder,
                             isHindi = isHindi,
                             onBack = { currentStep = OnlinePaymentScreenStep.SCREEN_7_ORDER_CONFIRMATION },
@@ -615,23 +588,24 @@ fun OnlinePaymentAndReceiptFlowScreen(
                     }
 
                     OnlinePaymentScreenStep.SCREEN_10_RECEIPT_OPTIONS -> {
+                        val payment = effectivePayment ?: return@AnimatedContent
                         PaymentScreen10ReceiptOptions(
-                            payment = effectivePayment,
+                            payment = payment,
                             businessSettings = businessSettings,
                             isHindi = isHindi,
                             onBack = { currentStep = OnlinePaymentScreenStep.SCREEN_8_DIGITAL_RECEIPT },
                             onViewReceipt = {
                                 currentStep = OnlinePaymentScreenStep.SCREEN_8_DIGITAL_RECEIPT
                             },
-                            onDownloadPdf = { triggerDownloadPdf(effectivePayment) },
-                            onShareReceipt = { triggerSharePdf(effectivePayment) },
+                            onDownloadPdf = { triggerDownloadPdf(payment) },
+                            onShareReceipt = { triggerSharePdf(payment) },
                             onOrderDetails = {
                                 currentStep = OnlinePaymentScreenStep.SCREEN_9_ORDER_TRACKING
                             },
                             onContactSupport = {
                                 val phone = businessSettings.whatsappNumber.ifBlank { "7488329525" }
                                 val url = "https://wa.me/91$phone?text=" + Uri.encode(
-                                    "Hello Aditya Online Center, I need help with Order #${effectivePayment.orderNumber} / Receipt ${effectivePayment.receiptNumber}."
+                                    "Hello Aditya Online Center, I need help with Order #${payment.orderNumber} / Receipt ${payment.receiptNumber}."
                                 )
                                 runCatching {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -1586,8 +1560,8 @@ fun PaymentScreen3PaymentMethod(
         item {
             PaymentMethodSelectableCard(
                 title = if (isHindi) "मैनुअल UPI ट्रांसफर + UTR सत्यापन" else "UPI ID Transfer + UTR Verification",
-                subtitle = if (isHindi) "${paymentSettings.upiId} पर भुगतान करें और 12-अंकीय UTR दर्ज करें"
-                else "Pay to ${paymentSettings.upiId} & submit 12-digit UTR reference",
+                subtitle = if (isHindi) "UPI से भुगतान करें और 12-अंकीय UTR दर्ज करें"
+                else "Pay by UPI and submit your 12-digit UTR reference",
                 icon = Icons.Default.Verified,
                 selected = selectedMethod == PaymentMethodType.MANUAL_UPI,
                 testTag = "payment_method_option_manual_upi",
@@ -1645,12 +1619,12 @@ fun PaymentScreen4UpiPayment(
     onBack: () -> Unit,
     onMadePaymentClick: () -> Unit
 ) {
-    val configuredUpiId = paymentSettings.upiId.ifBlank { "adityaonlinecenter@okaxis" }
+    val configuredUpiId = payment.upiIdUsed
     val payeeName = paymentSettings.payeeDisplayName.ifBlank { "Aditya Online Center" }
-    val qrPayload = remember(configuredUpiId, payeeName, payment.finalPayableAmount, payment.orderNumber) {
+    val qrPayload = remember(configuredUpiId, payeeName, payment.finalPayableAmount, payment.orderId) {
         "upi://pay?pa=${Uri.encode(configuredUpiId)}&pn=${Uri.encode(payeeName)}" +
             "&am=${payment.finalPayableAmount}&cu=INR&tn=${Uri.encode("Order ${payment.orderNumber}")}" +
-            "&tr=${Uri.encode(payment.orderNumber)}"
+            "&tr=${Uri.encode(payment.orderId)}"
     }
 
     LazyColumn(
@@ -1891,47 +1865,12 @@ fun PaymentScreen5VerifyingPayment(
     onAdminApproveNow: (utr: String) -> Unit
 ) {
     var utrInput by rememberSaveable(payment.transactionReference) {
-        mutableStateOf(payment.transactionReference.ifBlank { "430519283746" })
+        mutableStateOf(payment.transactionReference)
     }
     var paymentTimeInput by rememberSaveable(payment.paymentTimestampText) {
-        mutableStateOf(
-            payment.paymentTimestampText.ifBlank {
-                SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date())
-            }
-        )
-    }
-    var screenshotUriText by rememberSaveable(payment.screenshotPath) {
-        mutableStateOf(payment.screenshotPath)
+        mutableStateOf(payment.paymentTimestampText)
     }
     var validationError by remember { mutableStateOf<String?>(null) }
-
-    val screenshotPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            screenshotUriText = uri.toString()
-        }
-    }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "verify_pulse")
-    val pulseRadius by infiniteTransition.animateFloat(
-        initialValue = 0.82f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_scale"
-    )
-    val sweepAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "radar_sweep"
-    )
 
     LazyColumn(
         modifier = Modifier
@@ -1949,119 +1888,20 @@ fun PaymentScreen5VerifyingPayment(
             )
         }
 
-        // Neon Glowing Concentric Radar Circle with Payment Card Icon
         item {
-            Box(
-                modifier = Modifier
-                    .size(164.dp)
-                    .padding(top = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val centerOffset = Offset(size.width / 2f, size.height / 2f)
-                    val maxR = size.minDimension / 2f
-                    drawCircle(
-                        color = Color(0xFF3B82F6).copy(alpha = 0.14f),
-                        radius = maxR * pulseRadius,
-                        center = centerOffset
-                    )
-                    drawCircle(
-                        color = Color(0xFF6366F1).copy(alpha = 0.24f),
-                        radius = maxR * 0.76f,
-                        center = centerOffset,
-                        style = Stroke(width = 6f)
-                    )
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            colors = listOf(Color.Transparent, PayNeonCyan, PayNeonPurple)
-                        ),
-                        startAngle = sweepAngle,
-                        sweepAngle = 220f,
-                        useCenter = false,
-                        topLeft = Offset(centerOffset.x - maxR * 0.76f, centerOffset.y - maxR * 0.76f),
-                        size = Size(maxR * 1.52f, maxR * 1.52f),
-                        style = Stroke(width = 8f, cap = StrokeCap.Round)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(Color(0xFF1E3A8A), Color(0xFF4F46E5))
-                            )
-                        )
-                        .border(1.5.dp, PayNeonCyan, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CreditCard,
-                        contentDescription = null,
-                        tint = PayNeonCyan,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-            }
+            val awaitingVerification = payment.parsedStatus == PaymentStatusType.PENDING_VERIFICATION
+            Text(
+                text = if (awaitingVerification) {
+                    if (isHindi) "सत्यापन लंबित" else "Verification pending"
+                } else if (isHindi) "भुगतान के बाद अपना UTR दर्ज करें" else "Enter your UTR after payment",
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = PayTextWhite,
+                fontWeight = FontWeight.Bold,
+                fontSize = 19.sp,
+                textAlign = TextAlign.Center
+            )
         }
 
-        item {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = if (isHindi) "आपके भुगतान की जांच की जा रही है..." else "Checking your payment...",
-                    color = PayTextWhite,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 19.sp
-                )
-                Text(
-                    text = if (isHindi) "कृपया नीचे अपना 12-अंकीय UPI Ref/UTR दर्ज करें।"
-                    else "Please wait while we verify your payment with our secure system.",
-                    color = PayTextMuted,
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-
-        // 4-Step Verification Timeline
-        item {
-            NeonGlassCard {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    VerificationStepRow(
-                        title = if (isHindi) "भुगतान भेजा गया (Payment sent)" else "Payment sent",
-                        trailingTime = "09:41 AM",
-                        state = VerificationStepState.DONE
-                    )
-                    VerificationStepRow(
-                        title = if (isHindi) "बैंक / UTR से सत्यापन (Verifying with bank)" else "Verifying with bank",
-                        trailingTime = "",
-                        state = VerificationStepState.ACTIVE
-                    )
-                    VerificationStepRow(
-                        title = if (isHindi) "भुगतान की पुष्टि (Confirming payment)" else "Confirming payment",
-                        trailingTime = "",
-                        state = VerificationStepState.PENDING
-                    )
-                    VerificationStepRow(
-                        title = if (isHindi) "आपका ऑर्डर तैयार हो रहा है (Creating your order)" else "Creating your order",
-                        trailingTime = "",
-                        state = VerificationStepState.PENDING,
-                        isLast = true
-                    )
-                }
-            }
-        }
-
-        // Manual UPI UTR & Screenshot Submission Form (Enforces Pending Verification until Admin approves)
         item {
             NeonGlassCard {
                 Column(
@@ -2079,9 +1919,9 @@ fun PaymentScreen5VerifyingPayment(
                     )
                     Text(
                         text = if (isHindi) {
-                            "सुरक्षा नियम: भुगतान स्क्रीनशॉट या क्लिक से स्वतः 'Paid' नहीं होता। एडमिन सत्यापन तक यह 'Pending Verification' रहेगा।"
+                            "UTR भेजने के बाद, एडमिन की जाँच तक सत्यापन लंबित रहेगा।"
                         } else {
-                            "Security Notice: Submitting a UTR or screenshot marks your payment as 'Pending Verification' until verified by an authorized Admin."
+                            "After you submit your UTR, verification stays pending until an authorized admin checks the payment."
                         },
                         color = PayTextMuted,
                         fontSize = 11.sp
@@ -2112,42 +1952,10 @@ fun PaymentScreen5VerifyingPayment(
                         colors = paymentTextFieldColors()
                     )
 
-                    // Optional Payment Screenshot Picker (Zero-permission PickVisualMedia)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                screenshotPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            border = androidx.compose.foundation.BorderStroke(1.dp, PayNeonBlue),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("payment_screen5_pick_screenshot_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudUpload,
-                                contentDescription = null,
-                                tint = PayNeonCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (screenshotUriText.isNotBlank()) "Screenshot Attached"
-                                else "Attach Screenshot (Optional)",
-                                color = PayTextWhite,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
                     if (validationError != null) {
                         Text(
                             text = validationError.orEmpty(),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             color = PayNeonCoral,
                             fontSize = 12.sp
                         )
@@ -2160,7 +1968,7 @@ fun PaymentScreen5VerifyingPayment(
                             if (utrInput.trim().length < 6) {
                                 validationError = "Please enter a valid UTR / UPI Transaction ID (at least 6 characters)."
                             } else {
-                                onSubmitManualVerification(utrInput.trim(), paymentTimeInput.trim(), screenshotUriText)
+                                onSubmitManualVerification(utrInput.trim(), paymentTimeInput.trim(), "")
                             }
                         }
                     )
@@ -2363,7 +2171,7 @@ fun PaymentScreen6PaymentSuccess(
 
                     PaymentKeyValueRow(
                         label = "Transaction ID",
-                        value = payment.transactionReference.ifBlank { "T261031094125" }
+                        value = payment.transactionReference.ifBlank { "—" }
                     )
 
                     HorizontalDivider(color = PayBorderSubtle)
@@ -2791,7 +2599,7 @@ fun PaymentScreen8DigitalReceipt(
                     // Receipt No, Order ID, Date & Time
                     ReceiptPaperRow(
                         label = "Receipt No.",
-                        value = payment.receiptNumber.ifBlank { "AOC-R-20261031-001" }
+                        value = payment.receiptNumber.ifBlank { "—" }
                     )
                     ReceiptPaperRow(
                         label = "Order ID",
@@ -2890,7 +2698,7 @@ fun PaymentScreen8DigitalReceipt(
                     )
                     ReceiptPaperRow(
                         label = "Transaction ID",
-                        value = payment.transactionReference.ifBlank { "T261031094125" }
+                        value = payment.transactionReference.ifBlank { "—" }
                     )
 
                     Spacer(modifier = Modifier.height(4.dp))
@@ -3418,11 +3226,12 @@ private fun NeonGradientButton(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(PayPrimaryGradient)
             .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
@@ -3725,72 +3534,17 @@ private fun DynamicUpiQrCanvas(
     qrData: String,
     modifier: Modifier = Modifier
 ) {
-    val gridSize = 21
-    val hashSeed = remember(qrData) { qrData.hashCode() }
-
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val cellSize = size.width / gridSize
-
-            fun isFinderPattern(r: Int, c: Int): Boolean {
-                val topLeft = r in 0..6 && c in 0..6
-                val topRight = r in 0..6 && c in (gridSize - 7) until gridSize
-                val bottomLeft = r in (gridSize - 7) until gridSize && c in 0..6
-                return topLeft || topRight || bottomLeft
-            }
-
-            fun drawFinderSquare(startRow: Int, startCol: Int) {
-                for (r in 0..6) {
-                    for (c in 0..6) {
-                        val isBorder = r == 0 || r == 6 || c == 0 || c == 6
-                        val isInner = r in 2..4 && c in 2..4
-                        if (isBorder || isInner) {
-                            drawRect(
-                                color = Color(0xFF0F172A),
-                                topLeft = Offset((startCol + c) * cellSize, (startRow + r) * cellSize),
-                                size = Size(cellSize * 0.96f, cellSize * 0.96f)
-                            )
-                        }
-                    }
+    val matrix = remember(qrData) {
+        com.google.zxing.qrcode.QRCodeWriter().encode(qrData, com.google.zxing.BarcodeFormat.QR_CODE, 1, 1)
+    }
+    Canvas(modifier.semantics { contentDescription = "UPI payment QR code" }) {
+        val cell = size.minDimension / matrix.width
+        drawRect(Color.White)
+        for (row in 0 until matrix.height) {
+            for (column in 0 until matrix.width) {
+                if (matrix[column, row]) {
+                    drawRect(Color.Black, Offset(column * cell, row * cell), Size(cell, cell))
                 }
-            }
-
-            drawFinderSquare(0, 0)
-            drawFinderSquare(0, gridSize - 7)
-            drawFinderSquare(gridSize - 7, 0)
-
-            for (r in 0 until gridSize) {
-                for (c in 0 until gridSize) {
-                    if (isFinderPattern(r, c)) continue
-                    if (r in 8..12 && c in 8..12) continue // Reserve center for UPI emblem
-                    val bit = ((hashSeed xor (r * 31 + c * 17) xor (r * c * 13)) and 1) == 0
-                    if (bit) {
-                        drawRect(
-                            color = Color(0xFF0F172A),
-                            topLeft = Offset(c * cellSize, r * cellSize),
-                            size = Size(cellSize * 0.92f, cellSize * 0.92f)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Center UPI Tricolor Emblem
-        Surface(
-            color = Color.White,
-            shape = CircleShape,
-            shadowElevation = 2.dp,
-            modifier = Modifier
-                .size(38.dp)
-                .border(1.5.dp, Color(0xFFE2E8F0), CircleShape)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = "UPI",
-                    color = Color(0xFF15803D),
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 11.sp
-                )
             }
         }
     }
@@ -3834,68 +3588,6 @@ private fun UpiAppLauncherTile(
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium
         )
-    }
-}
-
-private enum class VerificationStepState { DONE, ACTIVE, PENDING }
-
-@Composable
-private fun VerificationStepRow(
-    title: String,
-    trailingTime: String,
-    state: VerificationStepState,
-    isLast: Boolean = false
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        val circleColor = when (state) {
-            VerificationStepState.DONE -> PayNeonGreen
-            VerificationStepState.ACTIVE -> PayNeonBlue
-            VerificationStepState.PENDING -> PayBorderSubtle
-        }
-        Box(
-            modifier = Modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(circleColor.copy(alpha = 0.22f))
-                .border(2.dp, circleColor, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            if (state == VerificationStepState.DONE) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    tint = PayNeonGreen,
-                    modifier = Modifier.size(14.dp)
-                )
-            } else if (state == VerificationStepState.ACTIVE) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(PayNeonCyan)
-                )
-            }
-        }
-
-        Text(
-            text = title,
-            color = if (state == VerificationStepState.PENDING) PayTextMuted else PayTextWhite,
-            fontWeight = if (state == VerificationStepState.PENDING) FontWeight.Normal else FontWeight.SemiBold,
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1f)
-        )
-
-        if (trailingTime.isNotBlank()) {
-            Text(
-                text = trailingTime,
-                color = PayTextMuted,
-                fontSize = 11.sp
-            )
-        }
     }
 }
 

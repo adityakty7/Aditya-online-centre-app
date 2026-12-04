@@ -262,6 +262,8 @@ fun HomeCatalogueScreen(
     defaultCustomerName: String = "",
     defaultCustomerPhone: String = "",
     defaultCustomerAddress: String = "Kateya, Gopalganj, Bihar",
+    canPlaceOrder: Boolean = true,
+    onSignInRequired: () -> Unit = {},
     onQuickWhatsAppOrder: (
         service: ServiceItem,
         customerName: String,
@@ -677,8 +679,8 @@ fun HomeCatalogueScreen(
                         item.category.equals(selectedCategoryKey, ignoreCase = true)
                 }
 
-                val q = searchQuery.trim().lowercase()
-                val matchesQuery = q.isEmpty() ||
+                val q = searchQuery.trim().lowercase().replace(Regex("\\s+"), " ")
+                val matchesQuery = q.isEmpty() || matchesIncomeCertificateAlias(q, item.title, item.titleHi) ||
                     item.title.lowercase().contains(q) ||
                     item.titleHi.lowercase().contains(q) ||
                     item.shortDescription.lowercase().contains(q) ||
@@ -1593,7 +1595,7 @@ fun HomeCatalogueScreen(
                     isHindi = isHindi,
                     services = displayedServices,
                     onOrderAlertViaWhatsApp = { alertService ->
-                        quickWhatsAppService = alertService
+                        if (canPlaceOrder) quickWhatsAppService = alertService else onSignInRequired()
                     },
                     onApplyService = { alertService ->
                         onSelectService(alertService)
@@ -4147,3 +4149,12 @@ private fun AdminServiceEditorDialog(
         }
     )
 }
+
+private val incomeCertificateAliases = setOf("आय", "aay", "income certificate")
+private val incomeCertificateTitle = Regex("\\bincome\\b.*\\bcertificates?\\b", RegexOption.IGNORE_CASE)
+private val hindiTitleSeparators = Regex("[\\s,()/]+")
+
+internal fun matchesIncomeCertificateAlias(query: String, title: String, titleHi: String): Boolean =
+    query in incomeCertificateAliases &&
+        (incomeCertificateTitle.containsMatchIn(title) ||
+            (titleHi.split(hindiTitleSeparators).contains("आय") && titleHi.contains("प्रमाण")))

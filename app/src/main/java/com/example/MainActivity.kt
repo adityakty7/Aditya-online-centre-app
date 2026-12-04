@@ -106,6 +106,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,7 +130,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.runtime.LaunchedEffect
 import com.example.auth.AuthSessionStore
-import com.example.auth.activateGoogleAdminSession
 import com.example.auth.authStateFlow
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOutUser
@@ -307,7 +309,6 @@ fun AppNavigation(
         AuthSessionStore.initialize(context)
     }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val activeSession by AuthSessionStore.sessionFlow.collectAsStateWithLifecycle()
 
     // Temporarily disable startup login gate so app opens directly to Home screen
     var bypassLoginGate by rememberSaveable { mutableStateOf(true) }
@@ -315,8 +316,7 @@ fun AppNavigation(
     var autoOpenAdminPanelOnEnter by rememberSaveable { mutableStateOf(false) }
 
     val user = currentUser
-    val session = activeSession
-    val isAuthenticated = user != null || session != null || bypassLoginGate
+    val isAuthenticated = user != null || bypassLoginGate
 
     val rootStage = when {
         isAuthenticated -> 2
@@ -363,35 +363,33 @@ fun AppNavigation(
                 }
             )
             else -> {
-                val resolvedUid = user?.uid ?: session?.uid ?: "customer_session"
-                val resolvedEmail = user?.email ?: session?.email
-                val resolvedName = user?.displayName ?: session?.displayName ?: ""
-                val resolvedPhone = user?.phoneNumber ?: session?.phoneNumber
-                val isGoogleAdminUser = session?.isAdminGoogle == true ||
-                    resolvedEmail?.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true) == true ||
-                    bypassLoginGate
+                val resolvedUid = user?.uid ?: "customer_session"
+                val resolvedEmail = user?.email
+                val resolvedName = user?.displayName.orEmpty()
+                val resolvedPhone = user?.phoneNumber
 
-                AuthenticatedPortalScreen(
-                    currentUserId = resolvedUid,
-                    currentUserEmail = resolvedEmail,
-                    currentUserDisplayName = resolvedName,
-                    currentUserPhone = resolvedPhone,
-                    initialIsAdmin = isGoogleAdminUser,
-                    autoOpenAdminPanel = autoOpenAdminPanelOnEnter,
-                    onConsumeAutoOpenAdminPanel = {
-                        autoOpenAdminPanelOnEnter = false
-                    },
-                    isHindi = isHindi,
-                    isDarkTheme = isDarkTheme,
-                    onToggleLanguage = onToggleLanguage,
-                    onToggleTheme = onToggleTheme,
-                    pendingDeepLink = pendingDeepLink,
-                    onConsumeDeepLink = onConsumeDeepLink,
-                    onShowSignInScreen = {
-                        AuthSessionStore.clearSession(context)
-                        bypassLoginGate = false
-                    }
-                )
+                androidx.compose.runtime.key(resolvedUid) {
+                    AuthenticatedPortalScreen(
+                        currentUserId = resolvedUid,
+                        currentUserEmail = resolvedEmail,
+                        currentUserDisplayName = resolvedName,
+                        currentUserPhone = resolvedPhone,
+                        autoOpenAdminPanel = autoOpenAdminPanelOnEnter,
+                        onConsumeAutoOpenAdminPanel = {
+                            autoOpenAdminPanelOnEnter = false
+                        },
+                        isHindi = isHindi,
+                        isDarkTheme = isDarkTheme,
+                        onToggleLanguage = onToggleLanguage,
+                        onToggleTheme = onToggleTheme,
+                        pendingDeepLink = pendingDeepLink,
+                        onConsumeDeepLink = onConsumeDeepLink,
+                        onShowSignInScreen = {
+                            AuthSessionStore.clearSession(context)
+                            bypassLoginGate = false
+                        }
+                    )
+                }
             }
         }
     }
@@ -404,7 +402,6 @@ private fun AuthenticatedPortalScreen(
     currentUserEmail: String?,
     currentUserDisplayName: String?,
     currentUserPhone: String? = null,
-    initialIsAdmin: Boolean = false,
     autoOpenAdminPanel: Boolean = false,
     onConsumeAutoOpenAdminPanel: () -> Unit = {},
     isHindi: Boolean,
@@ -421,7 +418,7 @@ private fun AuthenticatedPortalScreen(
     val notificationPrefsRepo = remember(context) { NotificationPreferencesRepository(context.applicationContext) }
 
     val viewModel: AdityaViewModel = viewModel(
-        key = "${currentUserId}_${initialIsAdmin}",
+        key = currentUserId,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
@@ -441,7 +438,7 @@ private fun AuthenticatedPortalScreen(
                     currentUserEmail = currentUserEmail,
                     currentUserDisplayName = currentUserDisplayName,
                     currentUserPhone = currentUserPhone,
-                    initialIsAdmin = initialIsAdmin
+                    noBackupDirectory = app.noBackupFilesDir
                 )
             }
         }
@@ -456,6 +453,7 @@ private fun AuthenticatedPortalScreen(
     val selectedCategoryKey by viewModel.selectedCategoryKey.collectAsStateWithLifecycle()
     val selectedOrderStatusFilter by viewModel.selectedOrderStatusFilter.collectAsStateWithLifecycle()
     val isSubmittingOrder by viewModel.isSubmittingOrder.collectAsStateWithLifecycle()
+    val canRetry by viewModel.canRetry.collectAsStateWithLifecycle()
     val statusBannerMessage by viewModel.statusBannerMessage.collectAsStateWithLifecycle()
     val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
     val contactConfig by viewModel.centerContactConfig.collectAsStateWithLifecycle()
@@ -575,11 +573,9 @@ private fun AuthenticatedPortalScreen(
         onGoogleSignInClicked(
             context = context,
             credentialManager = credentialManager,
-            requestAdminActivation = false,
             onAuthSuccess = { isAdminLogin ->
                 if (isAdminLogin) {
-                    viewModel.activateAdminAccess(currentUserEmail ?: BOOTSTRAPPED_ADMIN_EMAIL)
-                    currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                    if (isAdmin) currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
                 }
             },
             onAuthError = {},
@@ -588,9 +584,8 @@ private fun AuthenticatedPortalScreen(
         )
     }
 
-    LaunchedEffect(autoOpenAdminPanel) {
-        if (autoOpenAdminPanel) {
-            viewModel.activateAdminAccess(currentUserEmail ?: BOOTSTRAPPED_ADMIN_EMAIL)
+    LaunchedEffect(autoOpenAdminPanel, isAdmin) {
+        if (autoOpenAdminPanel && isAdmin) {
             currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
             onConsumeAutoOpenAdminPanel()
         }
@@ -675,6 +670,25 @@ private fun AuthenticatedPortalScreen(
     }
 
     val hasUnreadNotifications = unreadNotificationCount > 0
+
+    LaunchedEffect(currentDestination) {
+        val destination = currentDestination
+        val service = when (destination) {
+            is ScreenDestination.OrderForm -> destination.service
+            is ScreenDestination.OnlinePaymentFlow -> destination.service.takeIf { destination.order == null }
+            else -> null
+        } ?: return@LaunchedEffect
+        viewModel.offerOrderDraftRetry(
+            service = service,
+            onlinePayment = destination is ScreenDestination.OnlinePaymentFlow,
+            onOrderConfirmed = { currentDestination = ScreenDestination.OrderConfirmation(it) },
+            onPaymentReady = { order, payment ->
+                currentDestination = ScreenDestination.OnlinePaymentFlow(
+                    service = service, initialStep = 4, order = order, payment = payment
+                )
+            }
+        )
+    }
 
     val activeTab = when (currentDestination) {
         is ScreenDestination.Home,
@@ -1142,12 +1156,9 @@ private fun AuthenticatedPortalScreen(
                                     selected = isAdminSelected,
                                     onClick = {
                                         activeQuickMenuSection = null
-                                        if (!isAdmin) {
-                                            viewModel.activateAdminAccess(
-                                                currentUserEmail ?: BOOTSTRAPPED_ADMIN_EMAIL
-                                            )
-                                        }
-                                        currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                                        if (isAdmin) {
+                                            currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                                        } else triggerGoogleAdminSignInAndOpenPanel()
                                     },
                                     alwaysShowLabel = true,
                                     icon = {
@@ -1352,12 +1363,9 @@ private fun AuthenticatedPortalScreen(
                             NavigationRailItem(
                                 selected = activeTab == 1,
                                 onClick = {
-                                    if (!isAdmin) {
-                                        viewModel.activateAdminAccess(
-                                            currentUserEmail ?: BOOTSTRAPPED_ADMIN_EMAIL
-                                        )
-                                    }
-                                    currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                                    if (isAdmin) {
+                                            currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                                        } else triggerGoogleAdminSignInAndOpenPanel()
                                 },
                                 icon = {
                                     Icon(
@@ -1432,8 +1440,13 @@ private fun AuthenticatedPortalScreen(
                                         text = statusBannerMessage ?: "",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }
                                     )
+                                    if (canRetry) {
+                                        TextButton(onClick = viewModel::retryCustomerAction) {
+                                            Text(if (isHindi) "फिर कोशिश करें" else "Retry")
+                                        }
+                                    }
                                     IconButton(
                                         onClick = { viewModel.clearBannerMessage() },
                                         modifier = Modifier.minimumInteractiveComponentSize()
@@ -1477,6 +1490,17 @@ private fun AuthenticatedPortalScreen(
                             modifier = Modifier.fillMaxSize(),
                             label = "screen_open_close_transition"
                         ) { destination ->
+                            if (destination is ScreenDestination.AdminDashboard && !isAdmin) return@AnimatedContent
+                            if (currentUserId == "customer_session" &&
+                                destination !is ScreenDestination.Home && destination !is ScreenDestination.ServiceDetail) {
+                                Column(Modifier.padding(20.dp)) {
+                                    Text(if (isHindi) "जारी रखने के लिए साइन इन करें।" else "Sign in to continue.")
+                                    TextButton(onClick = onShowSignInScreen) {
+                                        Text(if (isHindi) "साइन इन" else "Sign in")
+                                    }
+                                }
+                                return@AnimatedContent
+                            }
                             when (destination) {
                                 is ScreenDestination.Home -> {
                                     HomeCatalogueScreen(
@@ -1500,6 +1524,8 @@ private fun AuthenticatedPortalScreen(
                                         defaultCustomerPhone = userProfile?.phone?.ifBlank { currentUserPhone ?: "" }
                                             ?: (currentUserPhone ?: ""),
                                         defaultCustomerAddress = userProfile?.address ?: "Kateya, Gopalganj, Bihar",
+                                        canPlaceOrder = currentUserId != "customer_session",
+                                        onSignInRequired = onShowSignInScreen,
                                         onQuickWhatsAppOrder = { service, customerName, customerPhone, detailsSummary ->
                                             viewModel.submitOrder(
                                                 serviceId = service.id,
@@ -1555,6 +1581,8 @@ private fun AuthenticatedPortalScreen(
                                         defaultCustomerPhone = userProfile?.phone?.ifBlank { currentUserPhone ?: "" }
                                             ?: (currentUserPhone ?: ""),
                                         defaultCustomerAddress = userProfile?.address ?: "Kateya, Gopalganj, Bihar",
+                                        canPlaceOrder = currentUserId != "customer_session",
+                                        onSignInRequired = onShowSignInScreen,
                                         onQuickWhatsAppOrder = { customerName, customerPhone, detailsSummary ->
                                             viewModel.submitOrder(
                                                 serviceId = latestService.id,
@@ -1654,7 +1682,7 @@ private fun AuthenticatedPortalScreen(
                                             payments.firstOrNull { it.effectiveId == initPay.effectiveId } ?: initPay
                                         } ?: destination.order?.let { ord ->
                                             viewModel.findOrBuildPaymentForOrder(ord)
-                                        } ?: latestActivePayment
+                                        } ?: latestActivePayment?.takeIf { it.serviceId == destination.service.id }
                                     }
                                     OnlinePaymentAndReceiptFlowScreen(
                                         service = destination.service,
@@ -1664,12 +1692,12 @@ private fun AuthenticatedPortalScreen(
                                         businessSettings = contactConfig,
                                         paymentSettings = paymentSettings,
                                         language = if (isHindi) AppLanguage.HINDI else AppLanguage.ENGLISH,
-                                        defaultCustomerName = userProfile?.name?.ifBlank { currentUserDisplayName ?: "Rohan Kumar" }
-                                            ?: (currentUserDisplayName ?: "Rohan Kumar"),
-                                        defaultCustomerPhone = userProfile?.phone?.ifBlank { currentUserPhone ?: "9876543210" }
-                                            ?: (currentUserPhone ?: "9876543210"),
-                                        defaultCustomerEmail = userProfile?.email?.ifBlank { currentUserEmail ?: "customer@adityaonline.in" }
-                                            ?: (currentUserEmail ?: "customer@adityaonline.in"),
+                                        defaultCustomerName = userProfile?.name?.ifBlank { currentUserDisplayName ?: "" }
+                                            ?: (currentUserDisplayName ?: ""),
+                                        defaultCustomerPhone = userProfile?.phone?.ifBlank { currentUserPhone ?: "" }
+                                            ?: (currentUserPhone ?: ""),
+                                        defaultCustomerEmail = userProfile?.email?.ifBlank { currentUserEmail ?: "" }
+                                            ?: (currentUserEmail ?: ""),
                                         isAdminUser = isAdmin,
                                         initialStepNumber = destination.initialStep,
                                         onInitiateOrderAndPayment = { name, phone, email, summary, docLinks, discount, coupon, method, onCreated ->
@@ -1754,8 +1782,14 @@ private fun AuthenticatedPortalScreen(
                                         ?.find { it.id == destination.orderId }
                                         ?: destination.initialOrder
 
+                                    val confirmedPaymentConfig by viewModel.confirmedPaymentSettings.collectAsStateWithLifecycle()
+                                    LaunchedEffect(destination.orderId) {
+                                        viewModel.refreshPaymentSettings()
+                                        viewModel.offerUtrDraftRetry(destination.orderId)
+                                    }
                                     OrderDetailScreen(
                                         order = liveOrder,
+                                        paymentConfig = confirmedPaymentConfig,
                                         isHindi = isHindi,
                                         isAdmin = isAdmin,
                                         onBack = { currentDestination = ScreenDestination.MyOrders },
@@ -2130,7 +2164,8 @@ private fun AuthenticatedPortalScreen(
                         currentDestination = ScreenDestination.ServiceDetail(svc)
                     },
                     onSelectServiceForWhatsApp = { svc ->
-                        quickWhatsAppServiceFromMenu = svc
+                        if (currentUserId == "customer_session") onShowSignInScreen()
+                        else quickWhatsAppServiceFromMenu = svc
                     },
                     onAddNewServiceAsAdmin = {
                         currentDestination = ScreenDestination.Home
@@ -2143,8 +2178,7 @@ private fun AuthenticatedPortalScreen(
                         currentDestination = ScreenDestination.MyOrders
                     },
                     onOpenAdminDashboard = {
-                        viewModel.activateAdminAccess(currentUserEmail ?: BOOTSTRAPPED_ADMIN_EMAIL)
-                        currentDestination = ScreenDestination.AdminDashboard()
+                        if (isAdmin) currentDestination = ScreenDestination.AdminDashboard()
                     },
                     onAdminGoogleLoginAndOpenDashboard = triggerGoogleAdminSignInAndOpenPanel
                 )

@@ -490,7 +490,7 @@ service cloud.firestore {
 
     // Collection: /orders/{orderId}
     match /orders/{orderId} {
-      allow get: if isSignedIn() && isValidId(orderId) && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(orderId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn() &&
@@ -530,6 +530,7 @@ service cloud.firestore {
                          (existing().userId == request.auth.uid &&
                           existing().status in ['pending', 'order_received', 'accepted', 'action_required', 'document_required', 'on_hold'] &&
                           incoming().status == existing().status &&
+                          existing().paymentStatus in ['unpaid', 'initiated', 'pending_verification', 'failed', 'rejected'] &&
                           incoming().upiReference.size() >= 6 &&
                           incoming().paymentStatus == 'pending_verification' &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['upiReference', 'paymentStatus', 'updatedAt'])) ||
@@ -550,7 +551,7 @@ service cloud.firestore {
 
     // Collection: /payments/{paymentId}
     match /payments/{paymentId} {
-      allow get: if isSignedIn() && isValidId(paymentId) && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(paymentId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn() &&
@@ -558,7 +559,11 @@ service cloud.firestore {
                        incoming().paymentId == paymentId &&
                        isValidPaymentRecord(incoming()) && (
                          (incoming().userId == request.auth.uid &&
-                          incoming().paymentStatus in ['initiated', 'pending_verification'] &&
+                          paymentId == 'pay_' + incoming().orderId &&
+                          get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.userId == request.auth.uid &&
+                          get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.orderNumber == incoming().orderNumber &&
+                          get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.priceSnapshot == incoming().serviceCharge &&
+                          incoming().paymentStatus == 'initiated'  &&
                           incoming().verifiedByUid == '' &&
                           incoming().verifiedByEmail == '' &&
                           incoming().verificationNote == '' &&
@@ -578,6 +583,9 @@ service cloud.firestore {
                           existing().paymentStatus in ['initiated', 'pending_verification', 'failed'] &&
                           incoming().paymentStatus == 'pending_verification' &&
                           incoming().transactionReference.size() >= 6 &&
+                          (paymentId != 'pay_' + existing().orderId ||
+                           (getAfter(/databases/$(database)/documents/orders/$(existing().orderId)).data.paymentStatus == 'pending_verification' &&
+                            getAfter(/databases/$(database)/documents/orders/$(existing().orderId)).data.upiReference == incoming().transactionReference)) &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'paymentMethod', 'upiIdUsed', 'transactionReference',
                             'paymentTimestampText', 'screenshotPath', 'paymentStatus', 'updatedAt'

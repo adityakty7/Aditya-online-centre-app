@@ -90,10 +90,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
-import com.example.auth.ActiveAuthSession
-import com.example.auth.AuthSessionStore
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
+import com.example.auth.signInWithVerifiedPhoneCredential
 import com.example.auth.startMobileNumberVerification
 import com.example.auth.verifyMobileNumberOtp
 import com.example.ui.components.AdityaBrandEmblem
@@ -110,10 +109,7 @@ import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.LuminousPurple
 import com.example.ui.theme.StatusVerifiedGreen
 import com.example.ui.theme.VividViolet
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 
 private data class OnboardingPage(
     val titleEn: String,
@@ -601,7 +597,6 @@ fun AuthScreen(
     var mobileCustomerName by remember { mutableStateOf("") }
     var mobilePhoneInput by remember { mutableStateOf("") }
     var verificationId by remember { mutableStateOf<String?>(null) }
-    var generatedOtpHint by remember { mutableStateOf<String?>(null) }
     var otpCodeInput by remember { mutableStateOf("") }
     var otpSentSuccessMessage by remember { mutableStateOf<String?>(null) }
 
@@ -888,7 +883,6 @@ fun AuthScreen(
                                     onGoogleSignInClicked(
                                         context = context,
                                         credentialManager = credentialManager,
-                                        requestAdminActivation = false,
                                         onAuthSuccess = { isAdminLogin ->
                                             isGoogleLoading = false
                                             if (isAdminLogin) {
@@ -1036,10 +1030,9 @@ fun AuthScreen(
                                         startMobileNumberVerification(
                                             context = context,
                                             phoneNumber10Digits = cleanPhone,
-                                            onCodeSent = { verifId, otpHint ->
+                                            onCodeSent = { verifId ->
                                                 isMobileLoading = false
                                                 verificationId = verifId
-                                                generatedOtpHint = otpHint
                                                 otpSentSuccessMessage = if (isHindi) {
                                                     "+91 $cleanPhone पर ओटीपी (OTP) भेज दिया गया है।"
                                                 } else {
@@ -1048,22 +1041,17 @@ fun AuthScreen(
                                             },
                                             onInstantVerified = { credential ->
                                                 coroutineScope.launch {
-                                                    runCatching {
-                                                        Firebase.auth.signInWithCredential(credential).await()
-                                                    }
-                                                    AuthSessionStore.saveSession(
-                                                        context = context,
-                                                        session = ActiveAuthSession(
-                                                            uid = Firebase.auth.currentUser?.uid ?: "mobile_$cleanPhone",
-                                                            displayName = mobileCustomerName.trim().ifBlank { "Customer (+91 $cleanPhone)" },
-                                                            email = null,
-                                                            phoneNumber = cleanPhone,
-                                                            authMethod = "mobile",
-                                                            isAdminGoogle = false
-                                                        )
+                                                    signInWithVerifiedPhoneCredential(
+                                                        context, credential, cleanPhone, mobileCustomerName,
+                                                        onSuccess = {
+                                                            isMobileLoading = false
+                                                            onAuthSuccess()
+                                                        },
+                                                        onError = { message ->
+                                                            isMobileLoading = false
+                                                            errorMessage = message
+                                                        }
                                                     )
-                                                    isMobileLoading = false
-                                                    onAuthSuccess()
                                                 }
                                             },
                                             onError = { err ->
@@ -1169,7 +1157,6 @@ fun AuthScreen(
                                                     customerName = mobileCustomerName,
                                                     verificationId = verificationId,
                                                     enteredOtp = otpCodeInput,
-                                                    expectedFallbackOtp = generatedOtpHint ?: "123456",
                                                     scope = coroutineScope,
                                                     onSuccess = {
                                                         onAuthSuccess()
