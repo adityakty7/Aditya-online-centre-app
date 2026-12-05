@@ -28,6 +28,14 @@ jobs:
           gradle-version: '9.3.1'
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1"'
       - run: gradle :app:testDebugUnitTest :app:lintDebug --no-daemon
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test Android repository against Firebase emulators
+        run: |
+          npx --yes firebase-tools@14.27.0 emulators:exec --only auth,firestore,storage \
+            --project demo-no-project --config firebase.test.json \
+            'gradle :app:testDebugUnitTest --tests com.example.data.repository.AdityaRepositoryRuleTest --no-daemon'
 
   backend-rules:
     runs-on: ubuntu-latest
