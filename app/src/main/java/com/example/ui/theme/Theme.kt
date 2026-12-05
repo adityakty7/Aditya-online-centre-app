@@ -13,13 +13,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
-private val FuturisticMidnightColorScheme = darkColorScheme(
+private val RefinedDarkColorScheme = darkColorScheme(
     primary = ElectricBlueBright,
-    onPrimary = CrispWhite,
+    onPrimary = ObsidianBlack,
     primaryContainer = RoyalBlueDeep,
     onPrimaryContainer = CrispWhite,
     secondary = LuminousPurple,
-    onSecondary = CrispWhite,
+    onSecondary = ObsidianBlack,
     secondaryContainer = NeonOrangeContainer,
     onSecondaryContainer = CrispWhite,
     tertiary = ElectricCyan,
@@ -32,7 +32,7 @@ private val FuturisticMidnightColorScheme = darkColorScheme(
     onSurfaceVariant = BrushedSilver,
     outline = CharcoalCardBorder,
     error = StatusErrorRed,
-    onError = Color.White
+    onError = ObsidianBlack
 )
 
 private val DaylightColorScheme = lightColorScheme(
@@ -70,7 +70,7 @@ fun AdityaOnlineTheme(
     darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) FuturisticMidnightColorScheme else DaylightColorScheme
+    val colorScheme = if (darkTheme) RefinedDarkColorScheme else DaylightColorScheme
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {

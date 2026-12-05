@@ -1,3 +1,4 @@
+const assert = require("node:assert/strict");
 const {
   initializeTestEnvironment,
   assertFails,
@@ -13,7 +14,7 @@ const ALICE_UID = "alice_123";
 const BOB_UID = "bob_456";
 
 const [emulatorHost, emulatorPortStr] = (
-  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
+  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8180"
 ).split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
 
@@ -738,8 +739,8 @@ function makeValidPaymentRecord(payId = "pay_alice_101", uid = ALICE_UID, overri
   return {
     paymentId: payId,
     tenantId: "aditya_online_center",
-    orderId: "ord_alice_101",
-    orderNumber: "AOC202610311234",
+    orderId: "alice_101",
+    orderNumber: "AOC-20261026-1001",
     receiptNumber: "AOC-R-20261031-001",
     userId: uid,
     customerName: "Alice Sharma",
@@ -748,14 +749,14 @@ function makeValidPaymentRecord(payId = "pay_alice_101", uid = ALICE_UID, overri
     serviceId: "svc_bihar_scholarship",
     serviceTitle: "Bihar Scholarship Form",
     serviceCategory: "education_services",
-    serviceCharge: 150,
+    serviceCharge: 100,
     governmentFee: 0,
     governmentFeeNote: "₹0 - ₹100",
     additionalCharges: 0,
     taxAmount: 0,
     discountAmount: 0,
     couponCode: "",
-    finalPayableAmount: 150,
+    finalPayableAmount: 100,
     paymentMethod: "upi_qr",
     upiIdUsed: "adityaonlinecenter@okaxis",
     transactionReference: "",
@@ -783,6 +784,11 @@ test("19. Online Payment & Digital Receipt System: customer can initiate & submi
     email_verified: true,
   }).firestore();
 
+  await assertFails(aliceDb.collection("payments").doc("pay_alice_101")
+    .set(makeValidPaymentRecord()));
+  await assertSucceeds(aliceDb.collection("orders").doc("alice_101").set(makeValidOrder()));
+  await assertFails(bobDb.collection("payments").doc("pay_alice_101")
+    .set(makeValidPaymentRecord("pay_alice_101", BOB_UID)));
   // 1. Alice can create an initiated payment record
   await assertSucceeds(
     aliceDb
@@ -799,16 +805,15 @@ test("19. Online Payment & Digital Receipt System: customer can initiate & submi
       .set(makeValidPaymentRecord("pay_alice_spoof_paid", ALICE_UID, { paymentStatus: "paid" }))
   );
 
-  // 3. Alice can submit her 12-digit UTR & screenshot, moving paymentStatus to 'pending_verification'
-  await assertSucceeds(
-    aliceDb.collection("payments").doc("pay_alice_101").update({
-      transactionReference: "T261031094125",
-      paymentTimestampText: "31 Oct 2026, 09:42 AM",
-      screenshotPath: "payment_screenshots/alice/utr_1.jpg",
-      paymentStatus: "pending_verification",
-      updatedAt: new Date("2026-01-01T00:05:00Z"),
-    })
-  );
+  const paymentRef = aliceDb.collection("payments").doc("pay_alice_101");
+  const orderRef = aliceDb.collection("orders").doc("alice_101");
+  const updatedAt = new Date("2026-01-01T00:05:00Z");
+  const claim = { transactionReference: "T261031094125", paymentStatus: "pending_verification", updatedAt };
+  await assertFails(paymentRef.update(claim));
+  const batch = aliceDb.batch();
+  batch.update(paymentRef, claim);
+  batch.update(orderRef, { upiReference: claim.transactionReference, paymentStatus: claim.paymentStatus, updatedAt });
+  await assertSucceeds(batch.commit());
 
   // 4. Alice CANNOT mark her own payment as 'paid' or alter finalPayableAmount
   await assertFails(
@@ -893,3 +898,34 @@ test("20. Payment Settings (/settings/payment_config): any signed-in user can re
 
 
 
+
+test("A retried order transaction resolves to one server order ID", async () => {
+  const db = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const reference = db.collection("orders").doc("ord_dummy_draft");
+  const submit = () => db.runTransaction(async (transaction) => {
+    if (!(await transaction.get(reference)).exists) {
+      transaction.set(reference, makeValidOrder());
+    }
+    return reference.id;
+  });
+  const firebase = require("firebase/compat/app");
+  require("firebase/compat/firestore");
+  const disconnected = firebase.initializeApp({ projectId: PROJECT_ID }, "disconnected-order-test");
+  const unreachable = disconnected.firestore();
+  unreachable.useEmulator("127.0.0.1", 1);
+  try {
+    await assert.rejects(unreachable.runTransaction(async (transaction) => {
+      const unreachableOrder = unreachable.collection("orders").doc(reference.id);
+      await transaction.get(unreachableOrder);
+      transaction.set(unreachableOrder, makeValidOrder());
+    }), { code: "unavailable" });
+  } finally {
+    await disconnected.delete();
+  }
+  const unsubmitted = await db.collection("orders").where("userId", "==", ALICE_UID).get();
+  assert.equal(unsubmitted.size, 0);
+  const ids = await assertSucceeds(Promise.all([submit(), submit()]));
+  assert.deepEqual(ids, [reference.id, reference.id]);
+  const orders = await db.collection("orders").where("userId", "==", ALICE_UID).get();
+  assert.equal(orders.size, 1);
+});

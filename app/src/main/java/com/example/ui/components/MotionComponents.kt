@@ -4,23 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +33,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
@@ -60,7 +47,6 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.AlertDialog
@@ -78,22 +64,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -115,7 +95,6 @@ import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.LuminousPurple
 import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.PurpleToCyanGradientBrush
-import com.example.ui.theme.RoyalBlueAccent
 import com.example.ui.theme.StatusVerifiedGreen
 import com.example.ui.theme.VividViolet
 import kotlinx.coroutines.delay
@@ -229,59 +208,12 @@ fun FuturisticGradientButton(
     }
 }
 
-/**
- * Full-screen Midnight Navy background with soft Electric Blue, Vivid Violet, and Luminous Cyan
- * gradient lighting pools and a subtle architectural grid.
- */
 @Composable
 fun AmbientCyberGlassBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val baseBg = MaterialTheme.colorScheme.background
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(baseBg)
-            .drawBehind {
-                val w = size.width
-                val h = size.height
-                val maxDim = w.coerceAtLeast(h)
-
-                // Static top-left Electric Blue & Luminous Cyan radial glow (drawn once, zero per-frame invalidation)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            ElectricBlue.copy(alpha = 0.24f),
-                            ElectricCyan.copy(alpha = 0.10f),
-                            Color.Transparent
-                        ),
-                        center = Offset(x = w * 0.22f, y = h * 0.12f),
-                        radius = maxDim * 0.52f
-                    ),
-                    radius = maxDim * 0.52f,
-                    center = Offset(x = w * 0.22f, y = h * 0.12f)
-                )
-
-                // Static mid-right Vivid Violet & Purple ambient lighting
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            VividViolet.copy(alpha = 0.20f),
-                            LuminousPurple.copy(alpha = 0.09f),
-                            Color.Transparent
-                        ),
-                        center = Offset(x = w * 0.80f, y = h * 0.44f),
-                        radius = maxDim * 0.48f
-                    ),
-                    radius = maxDim * 0.48f,
-                    center = Offset(x = w * 0.80f, y = h * 0.44f)
-                )
-            }
-    ) {
-        content()
-    }
+    Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), content = content)
 }
 
 /**

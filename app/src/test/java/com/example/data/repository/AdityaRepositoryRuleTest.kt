@@ -733,7 +733,8 @@ class AdityaRepositoryRuleTest : FirestoreEmulatorTestBase() {
         const val ADMIN_EMAIL = "adityakty77@gmail.com"
         const val ALICE_EMAIL = "alice_customer@example.com"
         const val BOB_EMAIL = "bob_customer@example.com"
-        const val DEFAULT_TIMEOUT_MS = 5000L
+        // The first SDK call includes a cold Firestore emulator connection.
+        const val DEFAULT_TIMEOUT_MS = 20000L
         const val FLOW_TIMEOUT_MS = 3000L
     }
 }

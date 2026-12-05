@@ -31,6 +31,7 @@ import com.example.ui.theme.AdityaOnlineTheme
 import com.example.viewmodel.UiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -80,29 +81,19 @@ class ExampleRobolectricTest {
             }
         }
 
-        // Verify New Promotional Hero Banner from attached reference layout
         composeTestRule.onNodeWithTag("home_catalogue_list").assertIsDisplayed()
         composeTestRule.onNodeWithTag("search_services_input").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("promo_banner_card").assertIsDisplayed()
-        composeTestRule.onNodeWithText("GOVERNMENT & ONLINE SERVICES").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Government &", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Online Services", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Aapke sabhi jaroori kaam,", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("ab ek hi jagah par.", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Fast").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Secure").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Reliable").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("promo_banner_illustration").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Popular services").assertIsDisplayed()
         composeTestRule.onNodeWithTag("explore_all_services_button").assertIsDisplayed()
 
-        // Verify 4 Circular Quick-Access Service Shortcuts
+        // Verify the four popular service links
         composeTestRule.onNodeWithTag("quick_access_services_row").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_access_aadhaar").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_access_pan").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_access_voter_id").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_access_passport").assertIsDisplayed()
 
-        // Click Explore All Services CTA on the Hero Banner and verify All Services 4-Column Category Grid is visible
+        // The header action opens the category grid
         composeTestRule.onNodeWithTag("explore_all_services_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("home_catalogue_list")
@@ -138,6 +129,7 @@ class ExampleRobolectricTest {
     @Test
     fun verifyReferenceHomeScreenOn360dpAnd393dpPhonesAndHelpfulEmptyCategoryState() {
         var supportOpened = false
+        var selectedKey by androidx.compose.runtime.mutableStateOf("all")
         val customCategories = DefaultCategorySeed.categories + listOf(
             ServiceCategoryItem(
                 id = "csc_banking",
@@ -155,12 +147,14 @@ class ExampleRobolectricTest {
                     HomeCatalogueScreen(
                         servicesState = UiState.Success(DefaultCatalogueSeed.services),
                         searchQuery = "",
-                        selectedCategory = ServiceCategory.ALL,
+                        selectedCategory = ServiceCategory.fromKey(selectedKey),
+                        selectedCategoryKey = selectedKey,
                         categories = customCategories,
                         isHindi = false,
                         isAdmin = false,
                         onSearchQueryChange = {},
-                        onSelectCategory = {},
+                        onSelectCategory = { selectedKey = it.key },
+                        onSelectCategoryKey = { selectedKey = it },
                         onSelectService = {},
                         onSeedCatalogueAsAdmin = {},
                         onSaveServiceAsAdmin = {},
@@ -189,10 +183,16 @@ class ExampleRobolectricTest {
             "cat_grid_csc_banking"
         )
         expectedGridTags.forEach { tag ->
+            composeTestRule.onNodeWithTag("home_catalogue_list").performScrollToNode(hasTestTag(tag))
             composeTestRule.onNodeWithTag(tag).assertIsDisplayed()
         }
 
+        composeTestRule.onNodeWithTag("cat_grid_csc_banking").performClick()
+        composeTestRule.runOnIdle { assertEquals("csc_banking", selectedKey) }
+
         // Click PAN Card category and verify real PAN service filtering
+        composeTestRule.onNodeWithTag("home_catalogue_list")
+            .performScrollToNode(hasTestTag("cat_grid_pan_card"))
         composeTestRule.onNodeWithTag("cat_grid_pan_card").performClick()
         composeTestRule.onNodeWithTag("home_catalogue_list")
             .performScrollToNode(hasTestTag("active_shortcut_filter_banner"))
@@ -200,7 +200,7 @@ class ExampleRobolectricTest {
 
         // Scroll back to grid and click Flight Ticket category (assisted booking) to verify helpful empty state
         composeTestRule.onNodeWithTag("home_catalogue_list")
-            .performScrollToNode(hasTestTag("service_categories_grid"))
+            .performScrollToNode(hasTestTag("cat_grid_flight_ticket"))
         composeTestRule.onNodeWithTag("cat_grid_flight_ticket").performClick()
         composeTestRule.onNodeWithTag("home_catalogue_list")
             .performScrollToNode(hasTestTag("empty_category_helpful_card"))
@@ -618,7 +618,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun verifyGoogleLoginAndMobileOtpLoginOnAuthScreen() {
+    fun authenticationRequiresFirebaseCredentials() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         com.example.auth.AuthSessionStore.clearSession(context)
 
@@ -641,40 +641,20 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("auth_tab_mobile").assertIsDisplayed()
         composeTestRule.onNodeWithTag("google_sign_in_button").assertIsDisplayed()
 
-        // Test Mobile Number (+91) OTP Login Flow
-        composeTestRule.onNodeWithTag("mobile_login_name_input")
-            .performScrollTo()
-            .performTextInput("Ramesh Kumar")
-        composeTestRule.onNodeWithTag("mobile_login_phone_input")
-            .performScrollTo()
-            .performTextInput("9876543210")
-        composeTestRule.onNodeWithTag("send_otp_button")
-            .performScrollTo()
-            .performClick()
-
-        composeTestRule.waitForIdle()
-
-        // Enter 6-digit OTP and verify login
-        composeTestRule.onNodeWithTag("mobile_otp_input")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .performTextInput("123456")
-        composeTestRule.onNodeWithTag("verify_otp_button")
-            .performScrollTo()
-            .performClick()
-
-        composeTestRule.waitForIdle()
-        assertTrue(customerAuthenticated)
-
-        // Verify Google Admin Session activation auto-opens Admin Panel for owner email
-        com.example.auth.activateGoogleAdminSession(
+        var verificationError: String? = null
+        com.example.auth.verifyMobileNumberOtp(
             context = context,
-            email = "adityakty77@gmail.com",
-            displayName = "Aditya Kumar (Admin)",
-            onSuccess = { adminPanelAutoOpened = true }
+            phoneNumber10Digits = "9876543210",
+            customerName = "Dummy customer",
+            verificationId = null,
+            enteredOtp = "123456",
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            onSuccess = { customerAuthenticated = true },
+            onError = { verificationError = it }
         )
-        assertTrue(adminPanelAutoOpened)
-        assertEquals(true, com.example.auth.AuthSessionStore.sessionFlow.value?.isAdminGoogle)
+        assertNotNull(verificationError)
+        assertFalse(customerAuthenticated)
+        assertFalse(adminPanelAutoOpened)
     }
 
     @Test
@@ -1019,12 +999,34 @@ class ExampleRobolectricTest {
 
     @Test
     fun verifyTenScreenDocumentUploadSystemAndOrderVaultChecklist() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dummyFile = java.io.File(context.cacheDir, "dummy-document.png")
+        dummyFile.outputStream().use {
+            android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+        val picker = object : androidx.activity.result.ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : androidx.activity.result.ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: androidx.activity.result.contract.ActivityResultContract<I, O>,
+                    input: I,
+                    options: androidx.core.app.ActivityOptionsCompat?
+                ) {
+                    dispatchResult(requestCode, android.app.Activity.RESULT_OK,
+                        android.content.Intent().setData(android.net.Uri.fromFile(dummyFile)))
+                }
+            }
+        }
         val seedDocs = com.example.data.model.DefaultCustomerDocumentSeed.getSampleDocumentsForPreview("cust_test_1").toMutableList()
         var savedDocTypeKey: String? = null
         var savedDocName: String? = null
 
         composeTestRule.setContent {
-            AdityaOnlineTheme(darkTheme = true) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.activity.compose.LocalActivityResultRegistryOwner provides picker
+            ) {
+                AdityaOnlineTheme(darkTheme = true) {
                 com.example.ui.screens.DocumentUploadSystemRootScreen(
                     isHindi = false,
                     isAdmin = true,
@@ -1062,6 +1064,7 @@ class ExampleRobolectricTest {
                     onAdminVerifyOrReject = { _, _, _ -> },
                     onStatusMessage = {}
                 )
+                }
             }
         }
 
@@ -1091,8 +1094,8 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("doc_camera_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("doc_gallery_button").assertIsDisplayed()
 
-        // Generate & load high-res sample Aadhaar card -> Screen 4: Preview & Edit
-        composeTestRule.onNodeWithTag("doc_use_sample_file_button")
+        // Select a dummy image through the file picker.
+        composeTestRule.onNodeWithTag("doc_pdf_picker_button")
             .performScrollTo()
             .performClick()
         composeTestRule.waitForIdle()
@@ -1118,18 +1121,19 @@ class ExampleRobolectricTest {
             .performClick()
         composeTestRule.onNodeWithTag("doc_screen_6_review_upload").assertIsDisplayed()
 
-        // Click Upload Document -> Screen 7 (Uploading Progress) -> Screen 8 (Upload Success)
+        // Local save completes while the backend upload remains unavailable.
         composeTestRule.onNodeWithTag("doc_confirm_upload_button")
             .performScrollTo()
             .performClick()
 
-        // Advance virtual clock and wait until upload finishes and transitions to Screen 8: Upload Success
+        // Advance until the local-save status is visible.
         composeTestRule.mainClock.advanceTimeBy(500L)
         composeTestRule.waitUntil(timeoutMillis = 5000L) {
             composeTestRule.mainClock.advanceTimeBy(100L)
             composeTestRule.onAllNodesWithTag("doc_screen_8_upload_success").fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.onNodeWithTag("doc_screen_8_upload_success").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Saved on this phone, not sent.").assertIsDisplayed()
         assertEquals("aadhaar_card", savedDocTypeKey)
         assertEquals("Aadhaar Card", savedDocName)
 
@@ -1187,6 +1191,7 @@ class ExampleRobolectricTest {
         assertTrue(csvResult.getOrThrow().exists())
 
         // 2. Verify all 10 screens of OnlinePaymentAndReceiptFlowScreen
+        var attempts = 0
         var activePaymentState by androidx.compose.runtime.mutableStateOf(currentPaymentRecord)
 
         composeTestRule.setContent {
@@ -1204,7 +1209,8 @@ class ExampleRobolectricTest {
                     defaultCustomerEmail = "rohan@adityaonline.in",
                     isAdminUser = true,
                     initialStepNumber = 1,
-                    onInitiateOrderAndPayment = { name, phone, email, _, _, discount, coupon, method, onCreated ->
+                    onInitiateOrderAndPayment = submit@{ name, phone, email, _, _, discount, coupon, method, onCreated ->
+                        if (++attempts == 1) return@submit
                         val createdOrder = ServiceOrder(
                             id = "ord_test_pay_1",
                             orderNumber = "AOC202610311234",
@@ -1223,7 +1229,10 @@ class ExampleRobolectricTest {
                             customerEmail = email,
                             discountAmount = discount,
                             couponCode = coupon,
+                            orderId = createdOrder.id,
+                            orderNumber = createdOrder.orderNumber,
                             paymentMethod = method.key,
+                            updatedAt = com.google.firebase.Timestamp.now(),
                             paymentStatus = "initiated"
                         )
                         activePaymentState = updatedPay
@@ -1235,6 +1244,7 @@ class ExampleRobolectricTest {
                             transactionReference = utr,
                             paymentTimestampText = timeTxt,
                             paymentMethod = method.key,
+                            updatedAt = com.google.firebase.Timestamp.now(),
                             paymentStatus = com.example.data.model.PaymentStatusType.PENDING_VERIFICATION.key
                         )
                         activePaymentState = pendingPay
@@ -1272,6 +1282,10 @@ class ExampleRobolectricTest {
             .performScrollToNode(hasTestTag("payment_screen3_pay_button"))
         composeTestRule.onNodeWithTag("payment_screen3_pay_button").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("payment_screen_4_upi_payment").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("payment_screen_7_order_confirmation").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("payment_screen3_pay_button").performClick()
+        composeTestRule.waitForIdle()
 
         // Screen 4: UPI Payment (Dynamic QR + Copy UPI ID + PhonePe/GPay/Paytm/BHIM)
         composeTestRule.onNodeWithTag("payment_screen_4_upi_payment").assertIsDisplayed()
@@ -1302,15 +1316,19 @@ class ExampleRobolectricTest {
             .performScrollToNode(hasTestTag("payment_screen7_order_status_badge"))
         composeTestRule.onNodeWithTag("payment_screen7_order_status_badge").assertIsDisplayed()
 
-        // Navigate to Screen 6 via stepper bar and verify Admin can mark Paid -> headline shows Payment Successful!
+        // The paid screen stays unavailable until an authorized server update arrives.
         composeTestRule.onNodeWithTag("payment_step_chip_6").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("payment_screen_6_payment_success").assertDoesNotExist()
+        assertEquals("ord_test_pay_1", activePaymentState.orderId)
+        composeTestRule.runOnIdle {
+            activePaymentState = activePaymentState.copy(
+                paymentStatus = "paid",
+                verifiedByUid = "dummy_admin",
+                updatedAt = com.google.firebase.Timestamp.now()
+            )
+        }
         composeTestRule.onNodeWithTag("payment_screen_6_payment_success").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("payment_screen_6_payment_success")
-            .performScrollToNode(hasTestTag("payment_screen6_admin_mark_paid_button"))
-        composeTestRule.onNodeWithTag("payment_screen6_admin_mark_paid_button").performClick()
-        composeTestRule.waitForIdle()
-        assertEquals("paid", activePaymentState.paymentStatus)
 
         // Navigate to Screen 8: Digital Receipt
         composeTestRule.onNodeWithTag("payment_step_chip_8")
@@ -1343,6 +1361,39 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("payment_screen_10_receipt_options")
             .performScrollToNode(hasTestTag("payment_screen10_need_help_card"))
         composeTestRule.onNodeWithTag("payment_screen10_need_help_card").assertIsDisplayed()
+    }
+
+    @Test
+    fun paymentVerificationFormAndStatusSupportLargeText() {
+        composeTestRule.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(density.density, fontScale = 2f)
+            ) {
+                AdityaOnlineTheme(darkTheme = true) {
+                    com.example.ui.screens.PaymentScreen5VerifyingPayment(
+                        payment = com.example.data.model.PaymentRecord(
+                            orderId = "ord_dummy_large_text",
+                            paymentStatus = "pending_verification"
+                        ),
+                        isHindi = false,
+                        isAdminUser = false,
+                        onBack = {},
+                        onSubmitManualVerification = { _, _, _ -> },
+                        onAdminApproveNow = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("Verification pending").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("payment_screen_5_verifying_payment")
+            .performScrollToNode(hasTestTag("payment_screen5_utr_input"))
+        composeTestRule.onNodeWithTag("payment_screen5_utr_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("payment_screen_5_verifying_payment")
+            .performScrollToNode(hasTestTag("payment_screen5_submit_verification_button"))
+        composeTestRule.onNodeWithTag("payment_screen5_submit_verification_button").assertIsDisplayed()
     }
 
     @Test
@@ -1411,7 +1462,7 @@ class ExampleRobolectricTest {
         // Test clicking every single one of the 12 category cards individually
         twelveCategories.forEach { (cardTag, expectedTitle) ->
             composeTestRule.onNodeWithTag("home_catalogue_list")
-                .performScrollToNode(hasTestTag("service_categories_grid"))
+                .performScrollToNode(hasTestTag(cardTag))
             composeTestRule.onNodeWithTag(cardTag).assertIsDisplayed()
             composeTestRule.onNodeWithTag(cardTag).performClick()
             // Perform rapid second tap to verify repeated-tap protection (must stay selected, never unselect)
@@ -1432,7 +1483,7 @@ class ExampleRobolectricTest {
 
         // Verify empty category state for Flight Ticket (0 active services in seed)
         composeTestRule.onNodeWithTag("home_catalogue_list")
-            .performScrollToNode(hasTestTag("service_categories_grid"))
+            .performScrollToNode(hasTestTag("cat_grid_flight_ticket"))
         composeTestRule.onNodeWithTag("cat_grid_flight_ticket").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("home_catalogue_list")
@@ -1441,7 +1492,7 @@ class ExampleRobolectricTest {
 
         // Verify PAN Card category shows PAN service and allows opening service details
         composeTestRule.onNodeWithTag("home_catalogue_list")
-            .performScrollToNode(hasTestTag("service_categories_grid"))
+            .performScrollToNode(hasTestTag("cat_grid_pan_card"))
         composeTestRule.onNodeWithTag("cat_grid_pan_card").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("home_catalogue_list")

@@ -1,120 +1,157 @@
-name: Build & Upload Aditya Online Center APK
+name: Android CI
 
 on:
+  pull_request:
   push:
-    branches: [ "*" ]
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      build_release:
+        description: Publish a signed production APK to GitHub Releases
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-apk:
+  checks:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Project
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
-
-      - name: Prepare Signing Keystore & Public Maven Versions for CI
+          gradle-version: '9.3.1'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1"'
+      - run: gradle :app:testDebugUnitTest :app:lintDebug --no-daemon
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test Android repository against Firebase emulators
         run: |
-          base64 -d debug.keystore.base64 > debug.keystore
-          cp .env.example .env || true
-          python3 - << 'EOF'
-          with open("gradle/libs.versions.toml", "r") as f:
-              toml = f.read()
-          replacements = {
-              'agp = "9.1.1"': 'agp = "8.7.3"',
-              'coreKtx = "1.18.0"': 'coreKtx = "1.15.0"',
-              'junitVersion = "1.3.0"': 'junitVersion = "1.2.1"',
-              'espressoCore = "3.7.0"': 'espressoCore = "3.6.1"',
-              'activityCompose = "1.10.1"': 'activityCompose = "1.9.3"',
-              'kotlin = "2.2.10"': 'kotlin = "2.0.21"',
-              'googleDevtoolsKsp = "2.3.5"': 'googleDevtoolsKsp = "2.0.21-1.0.28"',
-              'navigationCompose = "2.8.9"': 'navigationCompose = "2.8.5"',
-              'datastorePreferences = "1.1.7"': 'datastorePreferences = "1.1.1"',
-              'robolectric = "4.16.1"': 'robolectric = "4.14.1"',
-              'firebaseBom = "34.17.0"': 'firebaseBom = "33.7.0"',
-              'googleServices = "4.5.0"': 'googleServices = "4.4.2"',
-              'credentials = "1.5.0"': 'credentials = "1.3.0"',
-          }
-          for old, new in replacements.items():
-              toml = toml.replace(old, new)
-          if "kotlin-android" not in toml:
-              toml += '\nkotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }\n'
-          with open("gradle/libs.versions.toml", "w") as f:
-              f.write(toml)
+          npx --yes firebase-tools@14.27.0 emulators:exec --only auth,firestore,storage \
+            --project demo-no-project --config firebase.test.json \
+            'gradle :app:testDebugUnitTest --tests com.example.data.repository.AdityaRepositoryRuleTest --no-daemon'
 
-          with open("build.gradle.kts", "r") as f:
-              root_gradle = f.read()
-          if "kotlin.android" not in root_gradle:
-              root_gradle = root_gradle.replace(
-                  "alias(libs.plugins.android.application) apply false",
-                  "alias(libs.plugins.android.application) apply false\n  alias(libs.plugins.kotlin.android) apply false"
-              )
-          with open("build.gradle.kts", "w") as f:
-              f.write(root_gradle)
-
-          with open("app/build.gradle.kts", "r") as f:
-              app_gradle = f.read()
-          app_gradle = app_gradle.replace(
-              "import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy\n",
-              ""
-          )
-          app_gradle = app_gradle.replace(
-              "alias(libs.plugins.android.application)",
-              "alias(libs.plugins.android.application)\n  alias(libs.plugins.kotlin.android)"
-          )
-          app_gradle = app_gradle.replace(
-              "compileSdk { version = release(36) { minorApiLevel = 1 } }",
-              "compileSdk = 35"
-          )
-          app_gradle = app_gradle.replace("targetSdk = 36", "targetSdk = 35")
-          app_gradle = app_gradle.replace(
-              "compileOptions {\n    sourceCompatibility = JavaVersion.VERSION_11\n    targetCompatibility = JavaVersion.VERSION_11\n  }",
-              "compileOptions {\n    sourceCompatibility = JavaVersion.VERSION_11\n    targetCompatibility = JavaVersion.VERSION_11\n  }\n  kotlinOptions {\n    jvmTarget = \"11\"\n  }"
-          )
-          app_gradle = app_gradle.replace(
-              "googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }",
-              ""
-          )
-          with open("app/build.gradle.kts", "w") as f:
-              f.write(app_gradle)
-          EOF
-
-      - name: Compile Signed Android APK (v2.0)
-        run: |
-          gradle :app:assembleDebug --no-daemon --no-configuration-cache
-          cp app/build/outputs/apk/debug/app-debug.apk ./Aditya-Online-Center.apk
-          cp app/build/outputs/apk/debug/app-debug.apk ./Aditya-Online-Center-v2.0.apk
-          ls -lh ./Aditya-Online-Center.apk ./Aditya-Online-Center-v2.0.apk
-
-      - name: Upload Aditya Online APK Artifact
-        uses: actions/upload-artifact@v4
+  backend-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          name: Aditya-Online-Center-APK
-          path: ./Aditya-Online-Center-v2.0.apk
-          if-no-files-found: error
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test Firestore and Storage rules with dummy accounts
+        run: |
+          npm install --prefix "$RUNNER_TEMP/test-tools" firebase@11.10.0 @firebase/rules-unit-testing@4.0.1 firebase-tools@14.27.0
+          export NODE_PATH="$RUNNER_TEMP/test-tools/node_modules"
+          "$NODE_PATH/.bin/firebase" emulators:exec --only firestore,storage --project demo-no-project --config firebase.test.json 'node --test firestore.test.js storage.test.js'
 
-      - name: Publish Direct Download Release
+  signed-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_release && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/android')
+    concurrency:
+      group: public-android-release
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment: production
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check production release configuration
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRODUCTION_GOOGLE_SERVICES_JSON: ${{ secrets.PRODUCTION_GOOGLE_SERVICES_JSON }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gh release create v2.0.0 ./Aditya-Online-Center-v2.0.apk ./Aditya-Online-Center.apk \
-            --title "Aditya Online Center APK v2.0" \
-            --notes "Direct Android APK v2.0 download for Aditya Online Center (Kateya, Bihar) - Supports Android 7.0 (API 24) to Android 16 (API 36)" \
-            --clobber || gh release upload v2.0.0 ./Aditya-Online-Center-v2.0.apk ./Aditya-Online-Center.apk --clobber || true
-          gh release create v1.0.0 ./Aditya-Online-Center.apk ./Aditya-Online-Center-v2.0.apk \
-            --title "Aditya Online Center APK v2.0 (Latest)" \
-            --notes "Direct Android APK v2.0 download for Aditya Online Center (Kateya, Bihar)" \
-            --clobber || gh release upload v1.0.0 ./Aditya-Online-Center.apk ./Aditya-Online-Center-v2.0.apk --clobber || true
+          missing=0
+          for name in PRODUCTION_GOOGLE_SERVICES_JSON RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing production configuration or signing secret: $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1"'
+      - name: Build with production Firebase configuration and release signing
+        env:
+          PRODUCTION_GOOGLE_SERVICES_JSON: ${{ secrets.PRODUCTION_GOOGLE_SERVICES_JSON }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          umask 077
+          export KEYSTORE_PATH="$RUNNER_TEMP/aditya-release.jks"
+          trap 'rm -f app/google-services.json "$KEYSTORE_PATH"' EXIT
+          printf '%s' "$PRODUCTION_GOOGLE_SERVICES_JSON" > app/google-services.json
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          jq -e '
+            (.project_info.project_id | type == "string" and length > 0 and (startswith("demo-") | not)) and
+            any(.client[]; .client_info.android_client_info.package_name == "com.aistudio.adityaonline.ktybhr")
+          ' app/google-services.json > /dev/null
+          gradle :app:assembleRelease --no-daemon
+      - name: Verify signed APK
+        id: verify
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/signer.txt"
+          if grep -iq 'CN=Android Debug' "$RUNNER_TEMP/signer.txt"; then
+            echo "::error::APK signed with Android debug certificate"
+            exit 1
+          fi
+          "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then
+            echo "::error::APK is debuggable"
+            exit 1
+          fi
+          version=$(jq -er '.elements | select(length == 1) | .[0].versionName' app/build/outputs/apk/release/output-metadata.json)
+          [[ "$version" =~ ^[0-9]+([.][0-9]+){1,2}$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          asset=Aditya-Online-Center.apk
+          cp "$apk" "$asset"
+          sha256sum "$asset" > "$asset.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release-apk
+          path: |
+            Aditya-Online-Center.apk
+            Aditya-Online-Center.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [checks, backend-rules, signed-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-release-apk
+      - name: Publish APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.signed-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          sha256sum -c Aditya-Online-Center.apk.sha256
+          gh release create "v$VERSION" Aditya-Online-Center.apk Aditya-Online-Center.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Aditya Online Center $VERSION" --notes "Signed Android APK. Requires Android 7.0 or later."

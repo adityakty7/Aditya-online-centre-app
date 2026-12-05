@@ -1,4 +1,4 @@
-# Aditya Online Center — Android App v2.0 (Kateya, Gopalganj, Bihar)
+# Aditya Online Center — Android App v2.1.0 (Kateya, Gopalganj, Bihar)
 
 Official mobile application for **Aditya Online Center**, Main Market, Kateya, District Gopalganj, Bihar.
 
@@ -8,19 +8,15 @@ Official mobile application for **Aditya Online Center**, Main Market, Kateya, D
 | :--- | :--- |
 | **App Name** | Aditya Online (`Aditya Online Center`) |
 | **Package ID (`applicationId`)** | `com.aistudio.adityaonline.ktybhr` |
-| **App Version** | **`2.0`** (`versionCode = 2`) |
+| **App Version** | **`2.1.0`** (`versionCode = 3`) |
 | **Minimum Android Version (`minSdk`)** | **Android 7.0 (Nougat / API Level 24)** |
 | **Target & Compile SDK (`targetSdk`)** | **Android 16 (API Level 36)** |
 | **Supported Languages** | English & Hindi (हिंदी / EN 1-tap toggle) |
 
 ---
 
-## ⬇️ How to Download the Updated v2.0 APK
+## Android CI and signed builds
 
-1. **From GitHub Releases (Recommended)**:
-   - Open the **Releases** section of this GitHub repository.
-   - Select **`Aditya Online Center APK v2.0 (Latest)`**.
-   - Tap **`Aditya-Online-Center-v2.0.apk`** to download and install on your Android phone.
+Android CI runs unit tests and lint separately from the signed release job. The backend rules job uses Firestore and Storage emulators with the `demo-no-project` project.
 
-2. **From GitHub Actions Artifacts**:
-   - Open the **Actions** tab -> click the latest green `✅` workflow run -> download **`Aditya-Online-Center-v2.0-APK`**.
+The signed release job runs through manual dispatch on `main` or `release/android` with `build_release` enabled. It requires `PRODUCTION_GOOGLE_SERVICES_JSON`, `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` as GitHub Actions secrets. Use the signing key for the existing APK with the `upload` alias so users can update in place. The workflow publishes the verified APK and its checksum to GitHub Releases after the Android and backend checks pass.

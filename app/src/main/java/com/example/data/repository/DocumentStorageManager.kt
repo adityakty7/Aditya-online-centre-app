@@ -21,9 +21,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.tasks.await
 
 data class SelectedDocumentFile(
     val sourceUri: Uri? = null,
@@ -56,19 +55,7 @@ data class SelectedDocumentFile(
     }
 }
 
-data class UploadProgressSnapshot(
-    val percent: Int = 0,
-    val bytesTransferred: Long = 0L,
-    val totalBytes: Long = 493568L,
-    val speedMbps: Float = 1.2f,
-    val speedLabel: String = "${speedMbps} MB/s"
-) {
-    fun formattedTransferred(): String {
-        val transferredKb = (bytesTransferred / 1024L).coerceAtLeast(0L)
-        val totalKb = (totalBytes / 1024L).coerceAtLeast(1L)
-        return "$transferredKb KB of $totalKb KB"
-    }
-}
+data class DocumentPreview(val bitmap: Bitmap, val pageCount: Int)
 
 data class StoredDocumentResult(
     val fileName: String,
@@ -320,82 +307,144 @@ object DocumentStorageManager {
         return result
     }
 
-    /**
-     * Saves the document into the user's private local vault (`filesDir/private_customer_documents/{userId}/{documentId}/{fileName}`)
-     * and streams real chunked upload progress for Screen 7 (Uploading Progress).
-     * Supports immediate cancellation if the user taps Cancel Upload.
-     */
-    suspend fun storeDocumentWithProgress(
+    /** Saves the selected bytes in the account's private, non-backed-up vault. */
+    suspend fun storeDocumentLocally(
         context: Context,
         userId: String,
         documentId: String,
-        selectedFile: SelectedDocumentFile,
-        onProgress: (UploadProgressSnapshot) -> Unit
-    ): Result<StoredDocumentResult> {
-        val safeUid = sanitizeSegment(userId.ifBlank { "customer_session" })
-        val safeDocId = sanitizeSegment(documentId)
-        val safeFileName = sanitizeFileName(selectedFile.fileName)
-
-        val userVaultDir = File(context.filesDir, "private_customer_documents/$safeUid/$safeDocId")
-        val targetFile = File(userVaultDir, safeFileName)
-        val cloudStoragePath = "customer_documents/$safeUid/$safeDocId/$safeFileName"
-
-        return try {
-            val totalBytes = selectedFile.fileSizeBytes.coerceAtLeast(1024L)
-            val steps = 5
-            for (step in 1..steps) {
-                kotlin.coroutines.coroutineContext.ensureActive()
-                delay(30L)
-                val pct = ((step * 100) / steps).coerceIn(20, 100)
-                val transferred = ((totalBytes * pct) / 100L).coerceAtMost(totalBytes)
-                onProgress(
-                    UploadProgressSnapshot(
-                        percent = pct,
-                        bytesTransferred = transferred,
-                        totalBytes = totalBytes,
-                        speedMbps = 1.2f
-                    )
-                )
+        selectedFile: SelectedDocumentFile
+    ): Result<StoredDocumentResult> = withContext(Dispatchers.IO) {
+        require(userId.isNotBlank() && userId != "customer_session")
+        val vault = File(localVault(context.noBackupFilesDir, userId), sanitizeSegment(documentId))
+        val fileName = sanitizeFileName(selectedFile.fileName)
+        val target = android.util.AtomicFile(File(vault, fileName))
+        try {
+            val preview = selectedFile.previewBitmap
+            val bytes = if (!selectedFile.isPdf && preview != null &&
+                (selectedFile.rotationDegrees != 0 || selectedFile.isCropped || selectedFile.isEnhanced)) {
+                val format = if (selectedFile.mimeType == "image/png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                ByteArrayOutputStream().also { check(preview.compress(format, 92, it)) }.toByteArray()
+            } else selectedFile.rawBytes?.takeIf { it.isNotEmpty() }
+                ?: error("Choose a file before saving.")
+            validateFileMetadata(fileName, selectedFile.mimeType, bytes.size.toLong()).getOrThrow()
+            check(vault.isDirectory || vault.mkdirs())
+            val output = target.startWrite()
+            try {
+                output.write(bytes)
+                target.finishWrite(output)
+            } catch (e: Exception) {
+                target.failWrite(output)
+                throw e
             }
-
-            kotlin.coroutines.coroutineContext.ensureActive()
-            withContext(Dispatchers.IO) {
-                if (!userVaultDir.exists()) {
-                    userVaultDir.mkdirs()
-                }
-                val bytesToWrite: ByteArray = when {
-                    selectedFile.previewBitmap != null && !selectedFile.isPdf -> {
-                        val out = ByteArrayOutputStream()
-                        selectedFile.previewBitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
-                        out.toByteArray()
-                    }
-                    selectedFile.rawBytes != null && selectedFile.rawBytes.isNotEmpty() -> {
-                        selectedFile.rawBytes
-                    }
-                    else -> {
-                        "ADITYA_ONLINE_CENTER_PRIVATE_DOCUMENT:$safeDocId:$safeFileName".toByteArray()
-                    }
-                }
-
-                FileOutputStream(targetFile).use { fos ->
-                    fos.write(bytesToWrite)
-                    fos.flush()
-                }
-            }
-
-            Result.success(
-                StoredDocumentResult(
-                    fileName = safeFileName,
-                    fileFormat = selectedFile.fileFormat,
-                    mimeType = selectedFile.mimeType,
-                    fileSizeBytes = totalBytes,
-                    storagePath = cloudStoragePath,
-                    localFilePath = targetFile.absolutePath
-                )
-            )
+            Result.success(StoredDocumentResult(fileName, selectedFile.fileFormat, selectedFile.mimeType,
+                bytes.size.toLong(), "", target.baseFile.absolutePath))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            runCatching { targetFile.delete() }
             Result.failure(e)
+        }
+    }
+
+    private fun localVault(noBackupDir: File, userId: String): File {
+        val account = java.util.UUID.nameUUIDFromBytes(userId.toByteArray())
+        return File(noBackupDir, "private_customer_documents/$account")
+    }
+
+    fun saveLocalDocumentRecord(noBackupDir: File, document: CustomerDocument) {
+        val folder = File(localVault(noBackupDir, document.userId), sanitizeSegment(document.id))
+        check(File(document.localFilePath).canonicalFile.parentFile == folder.canonicalFile)
+        val metadata = org.json.JSONObject(mapOf(
+            "name" to document.documentName, "type" to document.documentTypeKey,
+            "category" to document.categoryKey, "categoryLabel" to document.categoryLabel,
+            "fileName" to document.fileName, "mimeType" to document.mimeType,
+            "fileFormat" to document.fileFormat, "expiry" to document.expiryDate,
+            "reuse" to document.saveForFutureOrders
+        ))
+        val target = android.util.AtomicFile(File(folder, "document.json"))
+        val output = target.startWrite()
+        try {
+            output.write(metadata.toString().toByteArray(Charsets.UTF_8))
+            target.finishWrite(output)
+        } catch (e: Exception) {
+            target.failWrite(output)
+            throw e
+        }
+    }
+
+    fun readLocalDocumentRecords(noBackupDir: File, userId: String): List<CustomerDocument> =
+        localVault(noBackupDir, userId).listFiles().orEmpty().mapNotNull { folder ->
+            runCatching {
+                val record = File(folder, "document.json")
+                val data = org.json.JSONObject(String(android.util.AtomicFile(record).readFully(), Charsets.UTF_8))
+                val name = data.getString("fileName")
+                val file = File(folder, name)
+                if (!file.isFile || file.canonicalFile.parentFile != folder.canonicalFile) return@mapNotNull null
+                CustomerDocument(
+                    id = folder.name, userId = userId, documentName = data.getString("name"),
+                    documentTypeKey = data.getString("type"), categoryKey = data.getString("category"),
+                    categoryLabel = data.getString("categoryLabel"), fileName = name,
+                    mimeType = data.getString("mimeType"), fileFormat = data.getString("fileFormat"),
+                    fileSizeBytes = file.length(), localFilePath = file.absolutePath,
+                    expiryDate = data.optString("expiry"), saveForFutureOrders = data.optBoolean("reuse"),
+                    updatedAt = com.google.firebase.Timestamp(java.util.Date(record.lastModified()))
+                )
+            }.getOrNull()
+        }
+
+    fun deleteLocalDocumentRecord(noBackupDir: File, document: CustomerDocument) {
+        val folder = File(localVault(noBackupDir, document.userId), sanitizeSegment(document.id))
+        folder.deleteRecursively()
+    }
+
+    private fun privateStoragePath(userId: String, documentId: String, fileName: String): String =
+        "private_customer_documents/$userId/$documentId/$fileName"
+
+    suspend fun uploadPrivateDocument(document: CustomerDocument): String {
+        check(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == document.userId)
+        val file = File(document.localFilePath)
+        check(file.isFile && file.length() == document.fileSizeBytes)
+        val path = privateStoragePath(document.userId, document.id, document.fileName)
+        val reference = com.google.firebase.storage.FirebaseStorage.getInstance().reference.child(path)
+        val metadata = com.google.firebase.storage.StorageMetadata.Builder()
+            .setContentType(document.mimeType)
+            .build()
+        reference.putFile(Uri.fromFile(file), metadata).await()
+        val saved = reference.metadata.await()
+        check(saved.sizeBytes == document.fileSizeBytes)
+        return path
+    }
+
+    fun hasPrivateUpload(document: CustomerDocument): Boolean =
+        document.storagePath == privateStoragePath(document.userId, document.id, document.fileName)
+
+    suspend fun deletePrivateUpload(document: CustomerDocument) {
+        if (!hasPrivateUpload(document)) return
+        try {
+            com.google.firebase.storage.FirebaseStorage.getInstance().reference
+                .child(document.storagePath).delete().await()
+        } catch (e: com.google.firebase.storage.StorageException) {
+            if (e.errorCode != com.google.firebase.storage.StorageException.ERROR_OBJECT_NOT_FOUND) throw e
+        }
+    }
+
+    suspend fun readPrivateDocument(document: CustomerDocument, currentUserId: String): ByteArray? =
+        withContext(Dispatchers.IO) {
+            val localFile = File(document.localFilePath)
+            if (document.userId == currentUserId && document.localFilePath.isNotBlank() && localFile.isFile) {
+                localFile.readBytes()
+            } else if (hasPrivateUpload(document)) {
+                com.google.firebase.storage.FirebaseStorage.getInstance().reference
+                    .child(document.storagePath).getBytes(DEFAULT_MAX_DOCUMENT_FILE_SIZE_BYTES).await()
+            } else null
+        }
+
+    suspend fun renderPrivateDocumentPage(
+        context: Context, document: CustomerDocument, bytes: ByteArray, pageIndex: Int
+    ): DocumentPreview? = withContext(Dispatchers.IO) {
+        if (document.mimeType == "application/pdf") {
+            renderPdfPage(context, Uri.EMPTY, bytes, pageIndex)
+        } else {
+            decodeSampledBitmap(bytes, 1440)?.let { DocumentPreview(it, 1) }
         }
     }
 
@@ -433,15 +482,8 @@ object DocumentStorageManager {
             val destFile = File(downloadsDir, safeName)
 
             val sourceFile = document.localFilePath.takeIf { it.isNotBlank() }?.let { File(it) }
-            if (sourceFile != null && sourceFile.exists()) {
-                sourceFile.copyTo(destFile, overwrite = true)
-            } else {
-                FileOutputStream(destFile).use { fos ->
-                    fos.write(
-                        "Aditya Online Center Verified Document Summary\nDocument: ${document.documentName}\nCategory: ${document.categoryLabel}\nFile: ${document.fileName} (${document.formattedFileSize()})\nStatus: ${document.verificationStatus.uppercase()}".toByteArray()
-                    )
-                }
-            }
+            check(sourceFile?.isFile == true) { "The document file is unavailable on this phone." }
+            sourceFile.copyTo(destFile, overwrite = true)
             Result.success(destFile)
         } catch (e: Exception) {
             Result.failure(e)
@@ -513,11 +555,12 @@ object DocumentStorageManager {
         }
     }
 
-    private fun renderPdfFirstPagePreview(
-        context: Context,
-        uri: Uri,
-        bytes: ByteArray?
-    ): Bitmap? {
+    private fun renderPdfFirstPagePreview(context: Context, uri: Uri, bytes: ByteArray?): Bitmap? =
+        renderPdfPage(context, uri, bytes, pageIndex = 0)?.bitmap
+
+    private fun renderPdfPage(
+        context: Context, uri: Uri, bytes: ByteArray?, pageIndex: Int
+    ): DocumentPreview? {
         return runCatching {
             val tempFile = File.createTempFile("pdf_preview_", ".pdf", context.cacheDir)
             try {
@@ -530,15 +573,15 @@ object DocumentStorageManager {
                 }
                 ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                     PdfRenderer(pfd).use { renderer ->
-                        if (renderer.pageCount > 0) {
-                            renderer.openPage(0).use { page ->
+                        if (pageIndex in 0 until renderer.pageCount) {
+                            renderer.openPage(pageIndex).use { page ->
                                 val width = (page.width * 2).coerceIn(300, 1080)
                                 val height = (page.height * 2).coerceIn(400, 1440)
                                 val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                                 val canvas = Canvas(bitmap)
                                 canvas.drawColor(android.graphics.Color.WHITE)
                                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                bitmap
+                                DocumentPreview(bitmap, renderer.pageCount)
                             }
                         } else null
                     }
@@ -566,7 +609,7 @@ object DocumentStorageManager {
 
     private fun sanitizeFileName(raw: String): String {
         val clean = raw.trim().replace(Regex("[^a-zA-Z0-9._\\-]"), "_")
-        return clean.takeLast(120).ifBlank { "document.jpg" }
+        return clean.takeLast(120).takeUnless { it.isBlank() || it == "." || it == ".." } ?: "document.jpg"
     }
 
     private fun sanitizeSegment(raw: String): String {

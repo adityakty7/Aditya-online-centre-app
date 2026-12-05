@@ -29,17 +29,17 @@ abstract class FirestoreEmulatorTestBase {
 
     protected lateinit var firestore: FirebaseFirestore
     protected lateinit var auth: FirebaseAuth
-    protected lateinit var databaseId: String
 
     @Before
     open fun setUpFirebase() {
         Assume.assumeTrue(
-            "Firebase Emulators not listening on $EMULATOR_HOST:$FIRESTORE_PORT",
-            isEmulatorPortOpen(EMULATOR_HOST, FIRESTORE_PORT)
+            "Start the local Firestore and Auth emulators to run Android repository integration tests",
+            System.getenv("FIRESTORE_EMULATOR_HOST") == "$EMULATOR_HOST:$FIRESTORE_PORT" &&
+                System.getenv("FIREBASE_AUTH_EMULATOR_HOST") == "$EMULATOR_HOST:$AUTH_PORT" &&
+                isEmulatorPortOpen(EMULATOR_HOST, FIRESTORE_PORT) &&
+                isEmulatorPortOpen(EMULATOR_HOST, AUTH_PORT)
         )
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val resId = context.resources.getIdentifier("firestore_database_id", "string", context.packageName)
-        databaseId = if (resId != 0) context.getString(resId) else "demo-database"
 
         val app = if (FirebaseApp.getApps(context).isEmpty()) {
             val newApp = FirebaseApp.initializeApp(
@@ -50,7 +50,7 @@ abstract class FirestoreEmulatorTestBase {
                     .setApiKey("fake-api-key-for-emulator")
                     .build()
             )
-            val newFirestore = FirebaseFirestore.getInstance(newApp, databaseId)
+            val newFirestore = FirebaseFirestore.getInstance(newApp)
             newFirestore.useEmulator(EMULATOR_HOST, FIRESTORE_PORT)
             newFirestore.firestoreSettings = FirebaseFirestoreSettings.Builder()
                 .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build())
@@ -63,7 +63,7 @@ abstract class FirestoreEmulatorTestBase {
             FirebaseApp.getInstance()
         }
 
-        firestore = FirebaseFirestore.getInstance(app, databaseId)
+        firestore = FirebaseFirestore.getInstance(app)
         auth = FirebaseAuth.getInstance(app)
     }
 
@@ -126,7 +126,7 @@ abstract class FirestoreEmulatorTestBase {
 
     private companion object {
         const val EMULATOR_HOST = "127.0.0.1"
-        const val FIRESTORE_PORT = 8085
+        const val FIRESTORE_PORT = 8180
         const val AUTH_PORT = 9099
         const val PROJECT_ID = "demo-no-project"
         const val DEFAULT_PASSWORD = "password123"

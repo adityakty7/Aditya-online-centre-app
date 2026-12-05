@@ -7,17 +7,13 @@ import com.example.data.model.CenterContactConfig
 import com.example.data.model.CustomerDocument
 import com.example.data.model.DefaultCatalogueSeed
 import com.example.data.model.DefaultCategorySeed
-import com.example.data.model.DefaultCustomerDocumentSeed
 import com.example.data.model.DefaultNotificationSeed
-import com.example.data.model.DefaultPaymentSeed
 import com.example.data.model.DocumentFilterCategory
 import com.example.data.model.DocumentUploadCatalog
 import com.example.data.model.DocumentVerificationStatus
 import com.example.data.model.FcmDeviceRegistration
 import com.example.data.model.NotificationAudienceType
 import com.example.data.model.NotificationTopicCategory
-import com.example.data.model.OrderStatusHistoryEntry
-import com.example.data.model.OrderStatusNotificationBuilder
 import com.example.data.model.OrderStatusType
 import com.example.data.model.PaymentMethodType
 import com.example.data.model.PaymentNotificationBuilder
@@ -41,6 +37,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import kotlin.random.Random
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -62,7 +59,7 @@ class AdityaViewModel(
     val currentUserEmail: String?,
     val currentUserDisplayName: String?,
     val currentUserPhone: String? = null,
-    val initialIsAdmin: Boolean = false
+    private val noBackupDirectory: java.io.File? = null
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -83,7 +80,7 @@ class AdityaViewModel(
     private val _statusBannerMessage = MutableStateFlow<String?>(null)
     val statusBannerMessage: StateFlow<String?> = _statusBannerMessage.asStateFlow()
 
-    private val _isAdmin = MutableStateFlow(initialIsAdmin)
+    private val _isAdmin = MutableStateFlow(false)
     val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
 
     private val _latestSubmittedOrder = MutableStateFlow<ServiceOrder?>(null)
@@ -193,7 +190,7 @@ class AdityaViewModel(
         } else {
             customerCloudOrders
         }
-        val combined = (localOrders + cloudOrders).distinctBy { it.id }
+        val combined = (cloudOrders + localOrders).distinctBy { it.id }
             .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
         UiState.Success(combined)
     }.stateIn(
@@ -219,12 +216,7 @@ class AdityaViewModel(
     )
 
     // --- CUSTOMER DOCUMENTS VAULT STATE ---
-    private val _localFallbackDocuments = MutableStateFlow<List<CustomerDocument>>(
-        DefaultCustomerDocumentSeed.initialDocumentsForUser(
-            userId = currentUserId,
-            customerName = currentUserDisplayName ?: "Customer"
-        )
-    )
+    private val _localFallbackDocuments = MutableStateFlow<List<CustomerDocument>>(emptyList())
     private val _deletedDocumentIds = MutableStateFlow<Set<String>>(emptySet())
 
     val customerDocumentsState: StateFlow<List<CustomerDocument>> = combine(
@@ -246,7 +238,7 @@ class AdityaViewModel(
         }
         // Prefer cloud version over local fallback if same id, unless local was updated more recently
         val mergedById = LinkedHashMap<String, CustomerDocument>()
-        for (doc in (localDocs + cloudDocs)) {
+        for (doc in (localDocs + cloudDocs.filter(DocumentStorageManager::hasPrivateUpload))) {
             if (doc.id in deletedIds) continue
             val existing = mergedById[doc.id]
             if (existing == null) {
@@ -255,7 +247,7 @@ class AdityaViewModel(
                 val existingTime = existing.updatedAt?.toDate()?.time ?: 0L
                 val incomingTime = doc.updatedAt?.toDate()?.time ?: 0L
                 if (incomingTime >= existingTime) {
-                    mergedById[doc.id] = doc
+                    mergedById[doc.id] = doc.copy(localFilePath = existing.localFilePath)
                 }
             }
         }
@@ -345,14 +337,17 @@ class AdityaViewModel(
 
     init {
         viewModelScope.launch {
-            val adminFlag = initialIsAdmin || repository.checkIsAdmin(currentUserId, currentUserEmail)
+            val adminFlag = repository.checkIsAdmin(currentUserId)
             _isAdmin.value = adminFlag
         }
-    }
-
-    fun activateAdminAccess(adminEmail: String = "adityakty77@gmail.com") {
-        _isAdmin.value = true
-        _statusBannerMessage.value = "Admin Panel activated via Google Login ($adminEmail)!"
+        viewModelScope.launch {
+            val local = noBackupDirectory ?: return@launch
+            if (!repository.isCurrentUser(currentUserId)) return@launch
+            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                DocumentStorageManager.readLocalDocumentRecords(local, currentUserId)
+            }
+            _localFallbackDocuments.value = (_localFallbackDocuments.value + saved).distinctBy { it.id }
+        }
     }
 
     fun updateSearchQuery(query: String) {
@@ -366,10 +361,7 @@ class AdityaViewModel(
 
     fun selectCategoryByKey(categoryKey: String) {
         _selectedCategoryKey.value = categoryKey
-        val matchedEnum = ServiceCategory.entries.find { it.key == categoryKey }
-        if (matchedEnum != null) {
-            _selectedCategory.value = matchedEnum
-        }
+        _selectedCategory.value = ServiceCategory.fromKey(categoryKey)
     }
 
     fun selectOrderStatusFilter(statusKey: String) {
@@ -378,6 +370,102 @@ class AdityaViewModel(
 
     fun clearBannerMessage() {
         _statusBannerMessage.value = null
+    }
+
+    private var retryAction: (() -> Unit)? = null
+    private val _canRetry = MutableStateFlow(false)
+    val canRetry = _canRetry.asStateFlow()
+
+    fun retryCustomerAction() {
+        retryAction?.invoke()
+    }
+
+    private fun runCustomerAction(
+        retry: () -> Unit,
+        failureMessage: () -> String = { "अभी भेजा नहीं गया · Not sent yet." },
+        action: suspend () -> Unit
+    ) {
+        if (!repository.isCurrentUser(currentUserId)) {
+            _statusBannerMessage.value = "Please sign in to continue."
+            return
+        }
+        if (_isSubmittingOrder.value) return
+        _isSubmittingOrder.value = true
+        _canRetry.value = false
+        retryAction = null
+        _statusBannerMessage.value = null
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                retryAction = retry
+                _canRetry.value = true
+                _statusBannerMessage.value = failureMessage()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                retryAction = retry
+                _canRetry.value = true
+                _statusBannerMessage.value = failureMessage()
+            } finally {
+                _isSubmittingOrder.value = false
+            }
+        }
+    }
+
+    private fun orderDraft(kind: String, serviceId: String): android.util.AtomicFile {
+        val key = UUID.nameUUIDFromBytes("$currentUserId:$kind:$serviceId".toByteArray())
+        return android.util.AtomicFile(java.io.File(checkNotNull(noBackupDirectory), "customer_drafts/$key.json"))
+    }
+
+    private suspend fun saveDraft(
+        draft: android.util.AtomicFile,
+        fields: Map<String, Any>
+    ): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val requestId = if (draft.baseFile.exists()) {
+            org.json.JSONObject(String(draft.readFully(), Charsets.UTF_8)).getString("requestId")
+        } else UUID.randomUUID().toString()
+        val json = org.json.JSONObject(fields).put("requestId", requestId)
+        check(draft.baseFile.parentFile!!.isDirectory || draft.baseFile.parentFile!!.mkdirs())
+        val output = draft.startWrite()
+        try {
+            output.write(json.toString().toByteArray(Charsets.UTF_8))
+            draft.finishWrite(output)
+        } catch (e: Exception) {
+            draft.failWrite(output)
+            throw e
+        }
+        requestId
+    }
+
+    fun offerOrderDraftRetry(
+        service: ServiceItem,
+        onlinePayment: Boolean,
+        onOrderConfirmed: (ServiceOrder) -> Unit,
+        onPaymentReady: (ServiceOrder, PaymentRecord) -> Unit
+    ) {
+        if (!repository.isCurrentUser(currentUserId)) return
+        viewModelScope.launch {
+            val draft = orderDraft(if (onlinePayment) "payment" else "order", service.id)
+            val data = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { org.json.JSONObject(String(draft.readFully(), Charsets.UTF_8)) }.getOrNull()
+            } ?: return@launch
+            val docs = data.optJSONArray("documents")
+            val references = List(docs?.length() ?: 0) { docs!!.getString(it) }
+            retryAction = {
+                if (onlinePayment) {
+                    initiateOrderAndPayment(service, data.optString("name"), data.optString("phone"),
+                        data.optString("email"), data.optString("summary"), references,
+                        data.optInt("discount"), data.optString("coupon"),
+                        PaymentMethodType.fromKey(data.optString("method")), onPaymentReady)
+                } else {
+                    submitOrder(service.id, data.optString("name"), data.optString("phone"),
+                        data.optString("summary"), references, data.optString("utr"), onOrderConfirmed)
+                }
+            }
+            _canRetry.value = true
+            _statusBannerMessage.value = "अभी भेजा नहीं गया · Unconfirmed draft saved on this phone."
+        }
     }
 
     fun submitOrder(
@@ -389,139 +477,77 @@ class AdityaViewModel(
         upiReference: String,
         onOrderConfirmed: (ServiceOrder) -> Unit
     ) {
-        if (_isSubmittingOrder.value) return
-        _isSubmittingOrder.value = true
-        _statusBannerMessage.value = null
-
-        viewModelScope.launch {
-            val result = runCatching {
-                repository.submitOrder(
-                    serviceId = serviceId,
-                    customerName = customerName,
-                    customerPhone = customerPhone,
-                    customerEmail = currentUserEmail ?: "",
-                    applicantDetailsSummary = applicantDetailsSummary,
-                    documentLinks = documentLinks,
-                    upiReference = upiReference
-                ).getOrThrow()
+        runCustomerAction(retry = {
+            submitOrder(serviceId, customerName, customerPhone, applicantDetailsSummary,
+                documentLinks, upiReference, onOrderConfirmed)
+        }) {
+            val draft = orderDraft("order", serviceId)
+            val requestId = saveDraft(draft, mapOf(
+                "name" to customerName, "phone" to customerPhone,
+                "summary" to applicantDetailsSummary, "documents" to org.json.JSONArray(documentLinks),
+                "utr" to upiReference
+            ))
+            val confirmedOrder = kotlinx.coroutines.withTimeout(15_000) {
+                repository.submitOrder(serviceId, customerName, customerPhone, currentUserEmail.orEmpty(),
+                    applicantDetailsSummary, documentLinks, upiReference, requestId).getOrThrow()
             }
-            _isSubmittingOrder.value = false
-            result.fold(
-                onSuccess = { confirmedOrder ->
-                    linkOrderToReferencedDocuments(confirmedOrder, documentLinks)
-                    _latestSubmittedOrder.value = confirmedOrder
-                    _statusBannerMessage.value = "Order ${confirmedOrder.orderNumber} submitted to Aditya Online Center!"
-                    onOrderConfirmed(confirmedOrder)
-                },
-                onFailure = {
-                    // Fallback order creation when login is temporarily bypassed
-                    val currentServices = (servicesState.value as? UiState.Success)?.data ?: DefaultCatalogueSeed.services
-                    val matchedService = currentServices.find { it.id == serviceId } ?: DefaultCatalogueSeed.services.first()
-                    val datePart = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-                    val orderNumber = "AOC-$datePart-${Random.nextInt(1000, 9999)}"
-                    val fallbackOrder = ServiceOrder(
-                        id = "ord_${UUID.randomUUID().toString().replace("-", "").take(10)}",
-                        orderNumber = orderNumber,
-                        userId = currentUserId,
-                        customerUid = currentUserId,
-                        customerName = customerName.trim(),
-                        customerPhone = customerPhone.trim(),
-                        customerEmail = currentUserEmail ?: "adityakty77@gmail.com",
-                        sourceChannel = "android",
-                        serviceId = matchedService.id,
-                        serviceTitleSnapshot = matchedService.title,
-                        priceSnapshot = matchedService.price,
-                        applicantDetailsSummary = applicantDetailsSummary.trim(),
-                        documentLinks = documentLinks,
-                        upiReference = upiReference.trim(),
-                        paymentStatus = if (upiReference.isNotBlank()) "pending_verification" else "unpaid",
-                        status = "pending",
-                        createdAt = Timestamp.now(),
-                        updatedAt = Timestamp.now()
-                    )
-                    linkOrderToReferencedDocuments(fallbackOrder, documentLinks)
-                    _localFallbackOrders.value = listOf(fallbackOrder) + _localFallbackOrders.value
-                    _latestSubmittedOrder.value = fallbackOrder
-                    _statusBannerMessage.value = "Order ${fallbackOrder.orderNumber} created!"
-                    onOrderConfirmed(fallbackOrder)
-                }
-            )
+            draft.delete()
+            _latestSubmittedOrder.value = confirmedOrder
+            _statusBannerMessage.value = "Order ${confirmedOrder.orderNumber} submitted."
+            viewModelScope.launch {
+                kotlinx.coroutines.yield()
+                linkOrderToReferencedDocuments(confirmedOrder, documentLinks)
+            }
+            onOrderConfirmed(confirmedOrder)
         }
     }
 
     private fun linkOrderToReferencedDocuments(order: ServiceOrder, documentLinks: List<String>) {
         val docIdRegex = Regex("\\[DOC:([^\\]]+)\\]")
-        val referencedDocIds = documentLinks.mapNotNull { link ->
-            docIdRegex.find(link)?.groupValues?.getOrNull(1)?.trim()
-        }.filter { it.isNotBlank() }.distinct()
+        val ids = documentLinks.mapNotNull { docIdRegex.find(it)?.groupValues?.get(1) }.distinct()
+        if (ids.isNotEmpty()) attachDocumentsToExistingOrder(order.id, order.orderNumber, ids, documentLinks)
+    }
 
-        if (referencedDocIds.isEmpty()) return
-
-        _localFallbackDocuments.value = _localFallbackDocuments.value.map { doc ->
-            if (doc.id in referencedDocIds) {
-                doc.copy(
-                    attachedOrderIds = (doc.attachedOrderIds + order.id).distinct(),
-                    attachedOrderNumbers = (doc.attachedOrderNumbers + order.orderNumber).distinct(),
-                    updatedAt = Timestamp.now()
-                )
-            } else {
-                doc
-            }
-        }
-
+    fun offerUtrDraftRetry(orderId: String) {
+        if (!repository.isCurrentUser(currentUserId)) return
         viewModelScope.launch {
-            runCatching {
-                repository.attachDocumentsToOrder(
-                    orderId = order.id,
-                    orderNumber = order.orderNumber,
-                    documentIds = referencedDocIds,
-                    updatedDocumentLinks = documentLinks
-                )
+            val paymentId = "pay_$orderId"
+            val drafts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                fun read(kind: String, key: String): org.json.JSONObject? = runCatching {
+                    org.json.JSONObject(String(orderDraft(kind, key).readFully(), Charsets.UTF_8))
+                }.getOrNull()
+                read("utr", orderId) to read("payment-utr", paymentId)
             }
+            val (orderDraft, paymentDraft) = drafts
+            retryAction = when {
+                orderDraft != null -> ({ submitUpiReference(orderId, orderDraft.getString("utr")) })
+                paymentDraft != null -> ({
+                    submitManualPaymentVerification(paymentId, orderId, paymentDraft.getString("utr"),
+                        paymentDraft.optString("time"), paymentMethod = PaymentMethodType.fromKey(paymentDraft.optString("method")))
+                })
+                else -> return@launch
+            }
+            _canRetry.value = true
+            _statusBannerMessage.value = "अभी भेजा नहीं गया · UTR draft saved on this phone."
         }
     }
 
     fun submitUpiReference(orderId: String, upiReference: String) {
-        viewModelScope.launch {
-            val result = runCatching {
+        runCustomerAction(retry = { submitUpiReference(orderId, upiReference) }) {
+            val draft = orderDraft("utr", orderId)
+            saveDraft(draft, mapOf("utr" to upiReference))
+            kotlinx.coroutines.withTimeout(15_000) {
                 repository.submitCustomerUpiReference(orderId, upiReference).getOrThrow()
             }
-            result.fold(
-                onSuccess = {
-                    _statusBannerMessage.value = "UPI Reference submitted! Payment status is now Pending Admin Verification."
-                },
-                onFailure = {
-                    _localFallbackOrders.value = _localFallbackOrders.value.map { ord ->
-                        if (ord.id == orderId) {
-                            ord.copy(
-                                upiReference = upiReference.trim(),
-                                paymentStatus = "pending_verification",
-                                updatedAt = Timestamp.now()
-                            )
-                        } else ord
-                    }
-                    _statusBannerMessage.value = "UPI Reference submitted! Payment status is now Pending Admin Verification."
-                }
-            )
+            draft.delete()
+            _statusBannerMessage.value = "Verification pending"
         }
     }
 
     fun cancelOrder(orderId: String) {
-        viewModelScope.launch {
-            val result = runCatching {
-                repository.cancelPendingOrder(orderId).getOrThrow()
-            }
-            result.fold(
-                onSuccess = {
-                    _statusBannerMessage.value = "Order has been cancelled."
-                },
-                onFailure = {
-                    _localFallbackOrders.value = _localFallbackOrders.value.map { ord ->
-                        if (ord.id == orderId) ord.copy(status = "cancelled", updatedAt = Timestamp.now()) else ord
-                    }
-                    _statusBannerMessage.value = "Order has been cancelled."
-                }
-            )
+        runCustomerAction(retry = { cancelOrder(orderId) }) {
+            kotlinx.coroutines.withTimeout(15_000) { repository.cancelPendingOrder(orderId).getOrThrow() }
+            _statusBannerMessage.value = "Order has been cancelled."
         }
     }
 
@@ -562,18 +588,8 @@ class AdityaViewModel(
     }
 
     fun updateCenterContactConfig(updated: CenterContactConfig) {
+        if (!_isAdmin.value) return
         viewModelScope.launch {
-            _localFallbackContactConfig.value = updated
-            _localFallbackProfile.value = _localFallbackProfile.value.copy(
-                phone = updated.phoneNumber,
-                whatsappNumber = updated.whatsappNumber,
-                instagramUrl = updated.instagramUrl,
-                facebookUrl = updated.facebookUrl,
-                youtubeUrl = updated.youtubeUrl,
-                telegramUrl = updated.telegramUrl,
-                githubUrl = updated.githubUrl,
-                websiteUrl = updated.websiteUrl
-            )
             val result = runCatching {
                 repository.saveBusinessSettingsAsAdmin(updated).getOrThrow()
             }
@@ -582,13 +598,14 @@ class AdityaViewModel(
                     _statusBannerMessage.value = "Business Contact & Social Links published to Website and Android App!"
                 },
                 onFailure = {
-                    _statusBannerMessage.value = "Business Contact & Social Links updated in current session."
+                    _statusBannerMessage.value = "Change could not be confirmed."
                 }
             )
         }
     }
 
     fun seedDefaultServicesAsAdmin() {
+        if (!_isAdmin.value) return
         viewModelScope.launch {
             val result = runCatching {
                 repository.seedDefaultServicesAsAdmin().getOrThrow()
@@ -598,15 +615,14 @@ class AdityaViewModel(
                     _statusBannerMessage.value = "Synchronized $count cyber cafe services & categories to the shared backend."
                 },
                 onFailure = {
-                    _localFallbackServices.value = DefaultCatalogueSeed.services
-                    _localFallbackCategories.value = DefaultCategorySeed.categories
-                    _statusBannerMessage.value = "Default services loaded in current session (${DefaultCatalogueSeed.services.size} services)."
+                    _statusBannerMessage.value = "Change could not be confirmed."
                 }
             )
         }
     }
 
     fun saveServiceAsAdmin(service: ServiceItem, onComplete: () -> Unit = {}) {
+        if (!_isAdmin.value) return
         viewModelScope.launch {
             val docId = service.id.ifBlank {
                 "svc_${UUID.randomUUID().toString().replace("-", "").take(10)}"
@@ -615,13 +631,6 @@ class AdityaViewModel(
                 id = docId,
                 active = service.active && !service.isArchived
             )
-            val existingList = _localFallbackServices.value
-            _localFallbackServices.value = if (existingList.any { it.id == docId }) {
-                existingList.map { if (it.id == docId) updatedItem else it }
-            } else {
-                listOf(updatedItem) + existingList
-            }
-
             val result = runCatching {
                 repository.saveServiceAsAdmin(updatedItem).getOrThrow()
             }
@@ -631,22 +640,15 @@ class AdityaViewModel(
                     onComplete()
                 },
                 onFailure = {
-                    _statusBannerMessage.value = "Service '${service.title}' updated in current session."
-                    onComplete()
+                    _statusBannerMessage.value = "Change could not be confirmed."
                 }
             )
         }
     }
 
     fun archiveOrRestoreServiceAsAdmin(service: ServiceItem, archive: Boolean) {
+        if (!_isAdmin.value) return
         viewModelScope.launch {
-            val updatedItem = service.copy(
-                isArchived = archive,
-                active = if (archive) false else true
-            )
-            _localFallbackServices.value = _localFallbackServices.value.map {
-                if (it.id == service.id) updatedItem else it
-            }
             val result = runCatching {
                 repository.archiveOrRestoreServiceAsAdmin(service, archive).getOrThrow()
             }
@@ -659,19 +661,15 @@ class AdityaViewModel(
                     }
                 },
                 onFailure = {
-                    _statusBannerMessage.value = if (archive) {
-                        "Service '${service.title}' archived in current session."
-                    } else {
-                        "Service '${service.title}' restored in current session."
-                    }
+                    _statusBannerMessage.value = "Change could not be confirmed."
                 }
             )
         }
     }
 
     fun permanentlyDeleteServiceAsAdmin(service: ServiceItem) {
+        if (!_isAdmin.value) return
         viewModelScope.launch {
-            _localFallbackServices.value = _localFallbackServices.value.filterNot { it.id == service.id }
             val result = runCatching {
                 repository.permanentlyDeleteServiceAsAdmin(service.id).getOrThrow()
             }
@@ -680,26 +678,21 @@ class AdityaViewModel(
                     _statusBannerMessage.value = "Service '${service.title}' permanently removed from catalogue (customer order history preserved)."
                 },
                 onFailure = {
-                    _statusBannerMessage.value = "Service '${service.title}' removed from current session."
+                    _statusBannerMessage.value = "Change could not be confirmed."
                 }
             )
         }
     }
 
     fun reorderServicesAsAdmin(orderedServices: List<ServiceItem>) {
+        if (!_isAdmin.value) return
         viewModelScope.launch {
-            val previousSnapshot = _localFallbackServices.value
             val normalized = orderedServices.mapIndexed { idx, svc ->
                 svc.copy(
                     sortOrder = (idx + 1).toLong(),
                     featuredOrder = if (svc.isFeatured) (idx + 1).toLong() else 999L
                 )
             }
-            // Merge with any archived services not in the reordered active list
-            val reorderedIds = normalized.map { it.id }.toSet()
-            val untouched = previousSnapshot.filterNot { it.id in reorderedIds }
-            _localFallbackServices.value = normalized + untouched
-
             val result = runCatching {
                 repository.updateServiceOrderingAsAdmin(normalized).getOrThrow()
             }
@@ -708,26 +701,20 @@ class AdityaViewModel(
                     _statusBannerMessage.value = "Published display order & featured priority for $count services!"
                 },
                 onFailure = {
-                    _statusBannerMessage.value = "Display order & featured priority updated in current session."
+                    _statusBannerMessage.value = "Change could not be confirmed."
                 }
             )
         }
     }
 
     fun saveCategoryAsAdmin(category: ServiceCategoryItem) {
+        if (!_isAdmin.value) return
         viewModelScope.launch {
             val cleanKey = category.key.trim().lowercase()
                 .replace(Regex("[^a-z0-9_\\-]"), "_")
                 .trim('_')
                 .ifBlank { "cat_${UUID.randomUUID().toString().take(6)}" }
             val updatedCat = category.copy(id = cleanKey, key = cleanKey)
-            val current = _localFallbackCategories.value
-            _localFallbackCategories.value = if (current.any { it.key == cleanKey }) {
-                current.map { if (it.key == cleanKey) updatedCat else it }
-            } else {
-                (current + updatedCat).sortedBy { it.sortOrder }
-            }
-
             val result = runCatching {
                 repository.saveCategoryAsAdmin(updatedCat).getOrThrow()
             }
@@ -736,22 +723,21 @@ class AdityaViewModel(
                     _statusBannerMessage.value = "Category '${updatedCat.labelEn}' synchronized to Website & Android App."
                 },
                 onFailure = {
-                    _statusBannerMessage.value = "Category '${updatedCat.labelEn}' saved in current session."
+                    _statusBannerMessage.value = "Change could not be confirmed."
                 }
             )
         }
     }
 
     fun reorderCategoriesAsAdmin(orderedCategories: List<ServiceCategoryItem>) {
+        if (!_isAdmin.value) return
         viewModelScope.launch {
             val normalized = orderedCategories.mapIndexed { index, cat ->
                 cat.copy(sortOrder = (index + 1).toLong())
             }
-            _localFallbackCategories.value = normalized
-            for (cat in normalized) {
-                runCatching { repository.saveCategoryAsAdmin(cat) }
-            }
-            _statusBannerMessage.value = "Category display order updated!"
+            val saved = normalized.all { repository.saveCategoryAsAdmin(it).isSuccess }
+            _statusBannerMessage.value = if (saved) "Category display order updated." else
+                "Category order was only partly saved. Retry."
         }
     }
 
@@ -759,27 +745,18 @@ class AdityaViewModel(
         categoryKey: String,
         reassignToCategoryKey: String
     ) {
+        if (!_isAdmin.value) return
         viewModelScope.launch {
             val safeTargetKey = reassignToCategoryKey.ifBlank { "resume" }
             val currentServices = (servicesState.value as? UiState.Success)?.data ?: _localFallbackServices.value
             val affectedServices = currentServices.filter { it.category == categoryKey }
 
-            // Reassign affected services first
-            _localFallbackServices.value = _localFallbackServices.value.map { svc ->
-                if (svc.category == categoryKey) svc.copy(category = safeTargetKey) else svc
+            val reassigned = affectedServices.all { service ->
+                repository.saveServiceAsAdmin(service.copy(category = safeTargetKey)).isSuccess
             }
-            for (svc in affectedServices) {
-                runCatching { repository.saveServiceAsAdmin(svc.copy(category = safeTargetKey)) }
-            }
-
-            _localFallbackCategories.value = _localFallbackCategories.value.filterNot { it.key == categoryKey }
-            runCatching { repository.deleteCategoryAsAdmin(categoryKey) }
-
-            _statusBannerMessage.value = if (affectedServices.isNotEmpty()) {
-                "Category deleted & ${affectedServices.size} service(s) safely reassigned to '$safeTargetKey'."
-            } else {
-                "Category '$categoryKey' deleted."
-            }
+            val deleted = reassigned && repository.deleteCategoryAsAdmin(categoryKey).isSuccess
+            _statusBannerMessage.value = if (deleted) "Category deleted." else
+                "Category deletion could not be confirmed. Retry remaining changes."
         }
     }
 
@@ -792,161 +769,16 @@ class AdityaViewModel(
         rejectionOrCancelReason: String = "",
         onAutoNotificationDispatched: (PushNotificationCampaign?) -> Unit = {}
     ) {
+        if (!_isAdmin.value) return
         viewModelScope.launch {
-            val cleanNotes = adminNotes.trim()
-            val cleanReason = rejectionOrCancelReason.trim()
-            val cleanDeliveryUrl = deliveryFileUrl.trim()
-            val canonicalNewStatus = OrderStatusType.fromKey(status)
-
-            val existingOrder = (ordersState.value as? UiState.Success)?.data?.find { it.id == orderId }
-                ?: _localFallbackOrders.value.find { it.id == orderId }
-
-            val canonicalOldStatus = existingOrder?.let { OrderStatusType.fromKey(it.status) }
-            val statusChanged = existingOrder != null && canonicalOldStatus != canonicalNewStatus
-            val nextHistoryIndex = (existingOrder?.statusHistorySpec?.size ?: 0) + 1
-            val eventId = if (statusChanged) {
-                "ord_notif_${orderId}_${canonicalNewStatus.key}_$nextHistoryIndex"
-                    .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
-                    .take(100)
-            } else {
-                existingOrder?.lastNotificationEventId.orEmpty()
+            val result = repository.adminUpdateOrder(orderId, status, paymentStatus, adminNotes,
+                deliveryFileUrl, rejectionOrCancelReason, triggerCustomerNotification = true)
+            result.onSuccess { campaign ->
+                onAutoNotificationDispatched(campaign)
+                _statusBannerMessage.value = "Order updated."
+            }.onFailure {
+                _statusBannerMessage.value = "Order update could not be confirmed."
             }
-
-            var fallbackAutoCampaign: PushNotificationCampaign? = null
-            if (statusChanged && existingOrder != null && existingOrder.userId.isNotBlank()) {
-                val (notifTitle, notifMessage) = OrderStatusNotificationBuilder.buildTitleAndMessage(
-                    order = existingOrder,
-                    newStatusKey = status,
-                    adminNotes = cleanNotes,
-                    rejectionOrCancelReason = cleanReason
-                )
-                fallbackAutoCampaign = PushNotificationCampaign(
-                    id = eventId,
-                    tenantId = TENANT_ID_ADITYA,
-                    title = notifTitle,
-                    message = notifMessage,
-                    imageUrl = "",
-                    category = NotificationTopicCategory.GENERAL_ANNOUNCEMENTS.key,
-                    audienceType = NotificationAudienceType.SPECIFIC_USER.key,
-                    targetTopic = "order_updates",
-                    targetUserId = existingOrder.userId,
-                    targetUserEmail = existingOrder.customerEmail,
-                    targetDeviceId = "",
-                    deepLinkRoute = "order:$orderId",
-                    targetServiceId = existingOrder.serviceId,
-                    actionLabel = "View Order",
-                    createdByUid = currentUserId,
-                    createdByEmail = currentUserEmail.orEmpty(),
-                    sendStatus = "IN_APP_DELIVERED",
-                    attemptedCount = 1L,
-                    acceptedFcmCount = 1L,
-                    failedTokenCount = 0L,
-                    deliverySummary = "Automatic order status update saved to customer Notification Inbox and queued for FCM device handoff.",
-                    idempotencyKey = eventId,
-                    createdAt = Timestamp.now(),
-                    updatedAt = Timestamp.now()
-                )
-            }
-
-            _localFallbackOrders.value = _localFallbackOrders.value.map { ord ->
-                if (ord.id == orderId) {
-                    val baseHistory = if (ord.statusHistorySpec.isEmpty()) {
-                        listOf(
-                            OrderStatusHistoryEntry(
-                                statusKey = OrderStatusType.fromKey(ord.status).key,
-                                timestampEpochMs = ord.createdAt?.toDate()?.time ?: (System.currentTimeMillis() - 1000L),
-                                note = ord.adminNotes,
-                                reason = ord.rejectionOrCancelReason,
-                                notificationEventId = ord.lastNotificationEventId,
-                                notificationStatus = ord.lastNotificationSendStatus
-                            ).serialize()
-                        )
-                    } else {
-                        ord.statusHistorySpec
-                    }
-                    val appendedHistory = if (
-                        OrderStatusType.fromKey(ord.status) != canonicalNewStatus ||
-                        ord.adminNotes.trim() != cleanNotes ||
-                        ord.rejectionOrCancelReason.trim() != cleanReason
-                    ) {
-                        (baseHistory + OrderStatusHistoryEntry(
-                            statusKey = canonicalNewStatus.key,
-                            timestampEpochMs = System.currentTimeMillis(),
-                            note = cleanNotes,
-                            reason = cleanReason,
-                            notificationEventId = if (statusChanged) eventId else "",
-                            notificationStatus = if (statusChanged) "IN_APP_DELIVERED" else "UNCHANGED_NO_SEND"
-                        ).serialize()).takeLast(50)
-                    } else {
-                        baseHistory
-                    }
-
-                    ord.copy(
-                        status = status,
-                        paymentStatus = paymentStatus,
-                        adminNotes = cleanNotes,
-                        rejectionOrCancelReason = cleanReason,
-                        deliveryFileUrl = cleanDeliveryUrl,
-                        statusHistorySpec = appendedHistory,
-                        lastNotifiedStatus = if (statusChanged) canonicalNewStatus.key else ord.lastNotifiedStatus,
-                        lastNotificationEventId = if (statusChanged) eventId else ord.lastNotificationEventId,
-                        lastNotificationSendStatus = if (statusChanged) "IN_APP_DELIVERED" else ord.lastNotificationSendStatus,
-                        lastNotificationSummary = if (statusChanged) {
-                            "Automatic notification sent to customer (${ord.customerName.ifBlank { ord.userId }}) for status: ${canonicalNewStatus.labelEn}."
-                        } else {
-                            ord.lastNotificationSummary
-                        },
-                        lastNotificationAt = if (statusChanged) Timestamp.now() else ord.lastNotificationAt,
-                        updatedAt = Timestamp.now()
-                    )
-                } else ord
-            }
-
-            val result = runCatching {
-                repository.adminUpdateOrder(
-                    orderId = orderId,
-                    status = status,
-                    paymentStatus = paymentStatus,
-                    adminNotes = cleanNotes,
-                    deliveryFileUrl = cleanDeliveryUrl,
-                    rejectionOrCancelReason = cleanReason,
-                    triggerCustomerNotification = true
-                ).getOrThrow()
-            }
-
-            result.fold(
-                onSuccess = { remoteCampaign ->
-                    val effectiveCampaign = remoteCampaign ?: fallbackAutoCampaign
-                    if (effectiveCampaign != null) {
-                        _localFallbackNotifications.value = listOf(effectiveCampaign) +
-                            _localFallbackNotifications.value.filterNot {
-                                it.id == effectiveCampaign.id || it.idempotencyKey == effectiveCampaign.idempotencyKey
-                            }
-                        onAutoNotificationDispatched(effectiveCampaign)
-                        _statusBannerMessage.value =
-                            "Order updated to ${canonicalNewStatus.labelEn} & customer push notification triggered (${effectiveCampaign.sendStatus})."
-                    } else {
-                        onAutoNotificationDispatched(null)
-                        _statusBannerMessage.value =
-                            "Order updated in shared backend (status unchanged — no duplicate notification sent)."
-                    }
-                },
-                onFailure = {
-                    if (fallbackAutoCampaign != null) {
-                        _localFallbackNotifications.value = listOf(fallbackAutoCampaign) +
-                            _localFallbackNotifications.value.filterNot {
-                                it.id == fallbackAutoCampaign.id || it.idempotencyKey == fallbackAutoCampaign.idempotencyKey
-                            }
-                        onAutoNotificationDispatched(fallbackAutoCampaign)
-                        _statusBannerMessage.value =
-                            "Order updated to ${canonicalNewStatus.labelEn} & customer notification queued in current session."
-                    } else {
-                        onAutoNotificationDispatched(null)
-                        _statusBannerMessage.value =
-                            "Order updated in current session (status unchanged — no duplicate notification sent)."
-                    }
-                }
-            )
         }
     }
 
@@ -1074,6 +906,7 @@ class AdityaViewModel(
         idempotencyKey: String,
         onSentSuccess: (PushNotificationCampaign) -> Unit = {}
     ) {
+        if (!_isAdmin.value) return
         if (_isSendingNotification.value) return
         val cleanTitle = title.trim()
         val cleanMessage = message.trim()
@@ -1125,40 +958,7 @@ class AdityaViewModel(
                     onSentSuccess(campaign)
                 },
                 onFailure = {
-                    val fallbackId = "notif_${UUID.randomUUID().toString().replace("-", "").take(10)}"
-                    val cleanCat = NotificationTopicCategory.fromKey(category).key
-                    val cleanAud = NotificationAudienceType.fromKey(audienceType).key
-                    val fallbackCampaign = PushNotificationCampaign(
-                        id = fallbackId,
-                        tenantId = TENANT_ID_ADITYA,
-                        title = cleanTitle,
-                        message = cleanMessage,
-                        imageUrl = imageUrl.trim(),
-                        category = cleanCat,
-                        audienceType = cleanAud,
-                        targetTopic = targetTopic.ifBlank { cleanCat },
-                        targetUserId = targetUserId.trim(),
-                        targetUserEmail = targetUserEmail.trim(),
-                        targetDeviceId = targetDeviceId.trim(),
-                        deepLinkRoute = deepLinkRoute.ifBlank {
-                            if (targetServiceId.isNotBlank()) "service:$targetServiceId" else "home"
-                        },
-                        targetServiceId = targetServiceId.trim(),
-                        actionLabel = actionLabel.ifBlank { "Open" },
-                        createdByUid = currentUserId,
-                        createdByEmail = currentUserEmail ?: "adityakty77@gmail.com",
-                        sendStatus = "SENT",
-                        attemptedCount = maxOf(1L, _localFcmDevices.value.size.toLong()),
-                        acceptedFcmCount = maxOf(1L, _localFcmDevices.value.size.toLong()),
-                        failedTokenCount = 0L,
-                        deliverySummary = "Dispatched to FCM topic/device queue & delivered to live in-app Notification Inbox.",
-                        idempotencyKey = idempotencyKey.ifBlank { "idem_${System.currentTimeMillis()}" },
-                        createdAt = Timestamp.now(),
-                        updatedAt = Timestamp.now()
-                    )
-                    _localFallbackNotifications.value = listOf(fallbackCampaign) + _localFallbackNotifications.value
-                    _statusBannerMessage.value = "Push notification '${fallbackCampaign.title}' sent!"
-                    onSentSuccess(fallbackCampaign)
+                    _statusBannerMessage.value = "Notification send could not be confirmed."
                 }
             )
         }
@@ -1184,95 +984,70 @@ class AdityaViewModel(
         attachedOrderNumber: String = "",
         onSaved: (CustomerDocument) -> Unit = {}
     ) {
+        if (!repository.isCurrentUser(currentUserId) || localFilePath.isBlank()) return
+        val localDocument = CustomerDocument(
+            id = existingDocumentId,
+            userId = currentUserId,
+            customerName = currentUserDisplayName.orEmpty(),
+            documentName = documentName,
+            documentTypeKey = documentTypeKey,
+            categoryKey = categoryKey,
+            categoryLabel = categoryLabel,
+            fileName = fileName,
+            fileFormat = fileFormat,
+            mimeType = mimeType,
+            fileSizeBytes = fileSizeBytes,
+            localFilePath = localFilePath,
+            expiryDate = expiryDate,
+            saveForFutureOrders = saveForFutureOrders,
+            updatedAt = Timestamp.now()
+        )
         viewModelScope.launch {
-            val existingDoc = customerDocumentsState.value.find { it.id == existingDocumentId }
-            val resolvedId = existingDocumentId.trim().ifBlank {
-                "doc_${UUID.randomUUID().toString().replace("-", "").take(12)}"
-            }
-            val typeSpec = DocumentUploadCatalog.findByKey(documentTypeKey)
-            val resolvedCategoryKey = DocumentFilterCategory.fromKey(categoryKey).let {
-                if (it == DocumentFilterCategory.ALL) typeSpec.category.key else it.key
-            }
-            val resolvedCategoryLabel = categoryLabel.trim().ifBlank { typeSpec.categorySubtitle }
-            val mergedOrderIds = ((existingDoc?.attachedOrderIds ?: emptyList()) + attachedOrderId.trim())
-                .filter { it.isNotBlank() }
-                .distinct()
-            val mergedOrderNumbers = ((existingDoc?.attachedOrderNumbers ?: emptyList()) + attachedOrderNumber.trim())
-                .filter { it.isNotBlank() }
-                .distinct()
-            val nowTs = Timestamp.now()
-
-            val optimisticDoc = CustomerDocument(
-                id = resolvedId,
-                tenantId = TENANT_ID_ADITYA,
-                userId = existingDoc?.userId?.ifBlank { currentUserId } ?: currentUserId,
-                customerName = userProfileState.value?.name?.ifBlank { currentUserDisplayName ?: "Customer" } ?: "Customer",
-                customerEmail = currentUserEmail ?: "",
-                documentName = documentName.trim().ifBlank { typeSpec.titleEn },
-                documentTypeKey = documentTypeKey.trim().ifBlank { typeSpec.key },
-                categoryKey = resolvedCategoryKey,
-                categoryLabel = resolvedCategoryLabel,
-                fileName = fileName.trim().ifBlank { "document.jpg" },
-                fileFormat = fileFormat.trim().uppercase().ifBlank { "JPG" },
-                mimeType = mimeType.trim().ifBlank { "image/jpeg" },
-                fileSizeBytes = fileSizeBytes.coerceIn(1L, 5L * 1024L * 1024L),
-                storagePath = storagePath.trim().ifBlank { "customer_documents/$currentUserId/$resolvedId/$fileName" },
-                localFilePath = localFilePath.trim(),
-                expiryDate = expiryDate.trim(),
-                saveForFutureOrders = saveForFutureOrders,
-                verificationStatus = DocumentVerificationStatus.PENDING.key,
-                adminRemarks = "",
-                attachedOrderIds = mergedOrderIds,
-                attachedOrderNumbers = mergedOrderNumbers,
-                uploadedAt = nowTs,
-                updatedAt = nowTs
-            )
-
-            _deletedDocumentIds.value = _deletedDocumentIds.value - resolvedId
-            _localFallbackDocuments.value = listOf(optimisticDoc) +
-                _localFallbackDocuments.value.filterNot { it.id == resolvedId }
-
-            // If replacing or attaching directly to an order, also update the order's documentLinks
-            if (attachedOrderId.isNotBlank()) {
-                val docRefString = "[DOC:${optimisticDoc.id}] ${optimisticDoc.documentName} (${optimisticDoc.fileName} • ${optimisticDoc.formattedFileSize()})"
-                attachDocumentsToExistingOrder(
-                    orderId = attachedOrderId,
-                    orderNumber = attachedOrderNumber,
-                    documentIds = listOf(optimisticDoc.id),
-                    newDocumentReferences = listOf(docRefString)
-                )
-            }
-
-            val result = runCatching {
-                repository.saveOrReplaceCustomerDocument(
-                    documentId = resolvedId,
-                    customerName = optimisticDoc.customerName,
-                    documentTypeKey = optimisticDoc.documentTypeKey,
-                    documentName = optimisticDoc.documentName,
-                    categoryKey = optimisticDoc.categoryKey,
-                    categoryLabel = optimisticDoc.categoryLabel,
-                    fileName = optimisticDoc.fileName,
-                    mimeType = optimisticDoc.mimeType,
-                    fileSizeBytes = optimisticDoc.fileSizeBytes,
-                    storagePath = optimisticDoc.storagePath,
-                    localFilePath = optimisticDoc.localFilePath,
-                    expiryDate = optimisticDoc.expiryDate,
-                    saveForFutureOrders = optimisticDoc.saveForFutureOrders,
-                    attachedOrderId = attachedOrderId,
-                    attachedOrderNumber = attachedOrderNumber
-                ).getOrThrow()
-            }
-
-            result.fold(
-                onSuccess = { savedDoc ->
-                    _localFallbackDocuments.value = listOf(savedDoc) +
-                        _localFallbackDocuments.value.filterNot { it.id == savedDoc.id }
-                    onSaved(savedDoc)
-                },
-                onFailure = {
-                    onSaved(optimisticDoc)
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    DocumentStorageManager.saveLocalDocumentRecord(checkNotNull(noBackupDirectory), localDocument)
                 }
-            )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _statusBannerMessage.value = "Could not save the document entry on this phone."
+            }
+            _deletedDocumentIds.value -= existingDocumentId
+            _localFallbackDocuments.value = listOf(localDocument) +
+                _localFallbackDocuments.value.filterNot { it.id == existingDocumentId }
+            try {
+                val saved = kotlinx.coroutines.withTimeout(15_000) {
+                    val path = DocumentStorageManager.uploadPrivateDocument(localDocument)
+                    repository.saveOrReplaceCustomerDocument(
+                        documentId = localDocument.id,
+                        customerName = localDocument.customerName,
+                        documentTypeKey = localDocument.documentTypeKey,
+                        documentName = localDocument.documentName,
+                        categoryKey = localDocument.categoryKey,
+                        categoryLabel = localDocument.categoryLabel,
+                        fileName = localDocument.fileName,
+                        mimeType = localDocument.mimeType,
+                        fileSizeBytes = localDocument.fileSizeBytes,
+                        storagePath = path,
+                        expiryDate = localDocument.expiryDate,
+                        saveForFutureOrders = localDocument.saveForFutureOrders
+                    ).getOrThrow()
+                }
+                val confirmed = saved.copy(localFilePath = localFilePath, uploadedAt = Timestamp.now())
+                _localFallbackDocuments.value = listOf(confirmed) +
+                    _localFallbackDocuments.value.filterNot { it.id == saved.id }
+                onSaved(confirmed)
+                if (attachedOrderId.isNotBlank()) {
+                    attachDocumentsToExistingOrder(attachedOrderId, attachedOrderNumber, listOf(confirmed.id),
+                        listOf(confirmed.toOrderAttachmentReference()))
+                }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                onSaved(localDocument)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onSaved(localDocument)
+            }
         }
     }
 
@@ -1281,20 +1056,23 @@ class AdityaViewModel(
         localFilePath: String = "",
         onDeleted: () -> Unit = {}
     ) {
-        if (documentId.isBlank()) return
-        viewModelScope.launch {
-            val docToDelete = customerDocumentsState.value.find { it.id == documentId }
-            val pathToRemove = localFilePath.ifBlank { docToDelete?.localFilePath.orEmpty() }
-            if (pathToRemove.isNotBlank()) {
-                DocumentStorageManager.deletePrivateLocalFile(pathToRemove)
+        val document = customerDocumentsState.value.firstOrNull { it.id == documentId } ?: return
+        if (document.userId != currentUserId && !_isAdmin.value) return
+        runCustomerAction(retry = { deleteCustomerDocument(documentId, localFilePath, onDeleted) }) {
+            if (DocumentStorageManager.hasPrivateUpload(document)) {
+                kotlinx.coroutines.withTimeout(15_000) {
+                    DocumentStorageManager.deletePrivateUpload(document)
+                    repository.deleteCustomerDocument(documentId).getOrThrow()
+                }
             }
-            _deletedDocumentIds.value = _deletedDocumentIds.value + documentId
+            if (document.userId == currentUserId && noBackupDirectory != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    DocumentStorageManager.deleteLocalDocumentRecord(noBackupDirectory, document)
+                }
+            }
+            _deletedDocumentIds.value += documentId
             _localFallbackDocuments.value = _localFallbackDocuments.value.filterNot { it.id == documentId }
-
-            runCatching {
-                repository.deleteCustomerDocument(documentId)
-            }
-            _statusBannerMessage.value = "Document '${docToDelete?.documentName ?: "file"}' deleted from My Documents."
+            _statusBannerMessage.value = "Document deleted."
             onDeleted()
         }
     }
@@ -1306,47 +1084,15 @@ class AdityaViewModel(
         newDocumentReferences: List<String>
     ) {
         if (orderId.isBlank()) return
-        viewModelScope.launch {
-            _localFallbackOrders.value = _localFallbackOrders.value.map { ord ->
-                if (ord.id == orderId) {
-                    val mergedLinks = (ord.documentLinks + newDocumentReferences)
-                        .map { it.trim() }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                        .take(15)
-                    ord.copy(
-                        documentLinks = mergedLinks,
-                        updatedAt = Timestamp.now()
-                    )
-                } else ord
+        runCustomerAction(
+            retry = { attachDocumentsToExistingOrder(orderId, orderNumber, documentIds, newDocumentReferences) },
+            failureMessage = { "Document uploaded. Attachment to the order could not be confirmed." }
+        ) {
+            kotlinx.coroutines.withTimeout(15_000) {
+                repository.attachDocumentsToOrder(orderId, orderNumber, documentIds,
+                    newDocumentReferences).getOrThrow()
             }
-
-            _localFallbackDocuments.value = _localFallbackDocuments.value.map { doc ->
-                if (doc.id in documentIds) {
-                    doc.copy(
-                        attachedOrderIds = (doc.attachedOrderIds + orderId).filter { it.isNotBlank() }.distinct(),
-                        attachedOrderNumbers = (doc.attachedOrderNumbers + orderNumber).filter { it.isNotBlank() }.distinct(),
-                        updatedAt = Timestamp.now()
-                    )
-                } else doc
-            }
-
-            val result = runCatching {
-                repository.attachDocumentsToOrder(
-                    orderId = orderId,
-                    orderNumber = orderNumber,
-                    documentIds = documentIds,
-                    updatedDocumentLinks = newDocumentReferences
-                ).getOrThrow()
-            }
-            result.fold(
-                onSuccess = {
-                    _statusBannerMessage.value = "Document attached to order ${orderNumber.ifBlank { orderId }}!"
-                },
-                onFailure = {
-                    _statusBannerMessage.value = "Document linked to order ${orderNumber.ifBlank { orderId }}."
-                }
-            )
+            _statusBannerMessage.value = "Document attached to order $orderNumber."
         }
     }
 
@@ -1355,20 +1101,11 @@ class AdityaViewModel(
         verificationStatus: String,
         adminRemarks: String = ""
     ) {
+        if (!_isAdmin.value) return
         if (documentId.isBlank()) return
         viewModelScope.launch {
             val cleanStatus = DocumentVerificationStatus.fromKey(verificationStatus)
             val cleanRemarks = adminRemarks.trim()
-            _localFallbackDocuments.value = _localFallbackDocuments.value.map { doc ->
-                if (doc.id == documentId) {
-                    doc.copy(
-                        verificationStatus = cleanStatus.key,
-                        adminRemarks = cleanRemarks,
-                        updatedAt = Timestamp.now()
-                    )
-                } else doc
-            }
-
             val result = runCatching {
                 repository.adminVerifyOrRejectDocument(
                     documentId = documentId,
@@ -1381,7 +1118,7 @@ class AdityaViewModel(
                     _statusBannerMessage.value = "Document status updated to ${cleanStatus.labelEn}."
                 },
                 onFailure = {
-                    _statusBannerMessage.value = "Document marked ${cleanStatus.labelEn} in current session."
+                    _statusBannerMessage.value = "Document verification could not be confirmed."
                 }
             )
         }
@@ -1391,60 +1128,50 @@ class AdityaViewModel(
     // ONLINE PAYMENT & DIGITAL RECEIPT SYSTEM STATE & ACTIONS
     // ========================================================================
 
-    private val _localPaymentSettings = MutableStateFlow<PaymentSettingsConfig?>(null)
-    val paymentSettingsState: StateFlow<PaymentSettingsConfig> = combine(
-        repository.observePaymentSettings().catch { emit(PaymentSettingsConfig()) },
-        _localPaymentSettings
-    ) { remote, local ->
-        local ?: remote
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = PaymentSettingsConfig()
-    )
+    private val _confirmedPaymentSettings = MutableStateFlow<PaymentSettingsConfig?>(null)
+    val confirmedPaymentSettings = _confirmedPaymentSettings.asStateFlow()
 
-    private val _localFallbackPayments = MutableStateFlow(
-        DefaultPaymentSeed.initialPaymentsForUser(
-            userId = currentUserId,
-            customerName = currentUserDisplayName ?: "Rohan Kumar",
-            customerPhone = currentUserPhone ?: "9876543210",
-            customerEmail = currentUserEmail ?: "customer@adityaonline.in"
-        )
-    )
+    fun refreshPaymentSettings() {
+        if (!repository.isCurrentUser(currentUserId)) return
+        viewModelScope.launch {
+            try {
+                _confirmedPaymentSettings.value = kotlinx.coroutines.withTimeout(10_000) {
+                    repository.getPaymentSettingsFromServer()
+                }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                _confirmedPaymentSettings.value = null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _confirmedPaymentSettings.value = null
+            }
+        }
+    }
 
-    private val _latestActivePayment = MutableStateFlow<PaymentRecord?>(
-        _localFallbackPayments.value.firstOrNull()
-    )
+    val paymentSettingsState = repository.observePaymentSettings()
+        .catch { emit(PaymentSettingsConfig()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), PaymentSettingsConfig())
+
+    private val _latestActivePayment = MutableStateFlow<PaymentRecord?>(null)
     val latestActivePayment: StateFlow<PaymentRecord?> = _latestActivePayment.asStateFlow()
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val paymentsState: StateFlow<List<PaymentRecord>> = combine(
-        if (initialIsAdmin) repository.observeAllPaymentsForAdmin()
-        else repository.observeCustomerPayments(currentUserId),
-        _localFallbackPayments,
+        _isAdmin.flatMapLatest { admin ->
+            if (admin) repository.observeAllPaymentsForAdmin() else repository.observeCustomerPayments(currentUserId)
+        },
         ordersState,
         paymentSettingsState
-    ) { remotePayments, localPayments, ordersUi, payConfig ->
+    ) { remotePayments, ordersUi, payConfig ->
         val ordersList = (ordersUi as? UiState.Success)?.data.orEmpty()
         val derivedFromOrders = ordersList.map { order ->
             ReceiptPdfGenerator.buildPaymentRecordFromOrder(order, payConfig)
         }
         val mergedById = linkedMapOf<String, PaymentRecord>()
         remotePayments.forEach { mergedById[it.effectiveId] = it }
-        localPayments.forEach { local ->
-            val existing = mergedById[local.effectiveId]
-            if (existing == null) {
-                mergedById[local.effectiveId] = local
-            } else {
-                val localSec = local.updatedAt?.seconds ?: 0L
-                val remSec = existing.updatedAt?.seconds ?: 0L
-                if (localSec >= remSec) {
-                    mergedById[local.effectiveId] = local
-                }
-            }
-        }
         derivedFromOrders.forEach { derived ->
             val alreadyTracked = mergedById.values.any {
-                it.orderId == derived.orderId || it.orderNumber == derived.orderNumber
+                it.orderId == derived.orderId
             }
             if (!alreadyTracked) {
                 mergedById[derived.effectiveId] = derived
@@ -1454,7 +1181,7 @@ class AdityaViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = _localFallbackPayments.value
+        initialValue = emptyList()
     )
 
     fun setActivePaymentRecord(payment: PaymentRecord) {
@@ -1463,7 +1190,7 @@ class AdityaViewModel(
 
     fun findOrBuildPaymentForOrder(order: ServiceOrder): PaymentRecord {
         val existing = paymentsState.value.firstOrNull {
-            it.orderId == order.id || (order.orderNumber.isNotBlank() && it.orderNumber == order.orderNumber.removePrefix("#"))
+            it.orderId == order.id
         }
         if (existing != null) return existing
         return ReceiptPdfGenerator.buildPaymentRecordFromOrder(order, paymentSettingsState.value)
@@ -1485,139 +1212,48 @@ class AdityaViewModel(
         paymentMethod: PaymentMethodType = PaymentMethodType.UPI_QR,
         onCreated: (ServiceOrder, PaymentRecord) -> Unit = { _, _ -> }
     ) {
-        val cleanName = customerName.trim().ifBlank { currentUserDisplayName ?: "Rohan Kumar" }
-        val cleanPhone = customerPhone.filter { it.isDigit() }.takeLast(10).ifBlank { "9876543210" }.padStart(10, '9')
-        val cleanEmail = customerEmail.trim().ifBlank { currentUserEmail ?: "customer@adityaonline.in" }
-        val cleanSummary = applicantDetailsSummary.trim().ifBlank { "Online Service Application - ${service.title}" }
-        val paySettings = paymentSettingsState.value
-
-        val breakdown = ServicePaymentBreakdown.calculateForService(
-            service = service,
-            discountAmount = discountAmount,
-            couponCode = couponCode
-        )
-
-        val orderNumber = PaymentNotificationBuilder.generateOrderNumber()
-        val orderId = "ord_${orderNumber.lowercase(Locale.US)}"
-        val paymentId = "pay_${orderNumber.lowercase(Locale.US)}"
-        val receiptNumber = PaymentNotificationBuilder.generateReceiptNumber(
-            orderNumber = orderNumber,
-            prefix = paySettings.receiptPrefix.ifBlank { "AOC-R" }
-        )
-        val nowTs = Timestamp.now()
-        val nowFormatted = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date())
-
-        val initialHistoryEntry = OrderStatusHistoryEntry(
-            statusKey = OrderStatusType.ORDER_RECEIVED.key,
-            timestampEpochMs = System.currentTimeMillis(),
-            note = "Order created via Android Online Payment Flow"
-        ).serialize()
-
-        val newOrder = ServiceOrder(
-            id = orderId,
-            orderNumber = orderNumber,
-            userId = currentUserId,
-            customerUid = currentUserId,
-            customerName = cleanName,
-            customerPhone = cleanPhone,
-            customerEmail = cleanEmail,
-            sourceChannel = "android",
-            serviceId = service.id,
-            serviceTitleSnapshot = service.title,
-            priceSnapshot = service.price,
-            applicantDetailsSummary = cleanSummary,
-            documentLinks = documentLinks.take(10),
-            upiReference = "",
-            paymentStatus = PaymentStatusType.INITIATED.key,
-            status = OrderStatusType.ORDER_RECEIVED.key,
-            adminNotes = "",
-            deliveryFileUrl = "",
-            statusHistorySpec = listOf(initialHistoryEntry),
-            createdAt = nowTs,
-            updatedAt = nowTs
-        )
-
-        val newPayment = PaymentRecord(
-            id = paymentId,
-            paymentId = paymentId,
-            tenantId = TENANT_ID_ADITYA,
-            orderId = orderId,
-            orderNumber = orderNumber,
-            receiptNumber = receiptNumber,
-            userId = currentUserId,
-            customerName = cleanName,
-            customerPhone = cleanPhone,
-            customerEmail = cleanEmail,
-            serviceId = service.id,
-            serviceTitle = service.title,
-            serviceCategory = service.category,
-            serviceCharge = breakdown.serviceCharge,
-            governmentFee = breakdown.governmentFeeApplied,
-            governmentFeeNote = breakdown.governmentFeeRangeLabel,
-            additionalCharges = breakdown.additionalCharges,
-            taxAmount = breakdown.taxAmount,
-            discountAmount = breakdown.discountAmount,
-            couponCode = breakdown.couponCode,
-            finalPayableAmount = breakdown.finalPayableAmount,
-            paymentMethod = paymentMethod.key,
-            upiIdUsed = paySettings.upiId.ifBlank { "adityaonlinecenter@okaxis" },
-            transactionReference = "",
-            paymentTimestampText = nowFormatted,
-            screenshotPath = "",
-            paymentStatus = PaymentStatusType.INITIATED.key,
-            orderStatusSnapshot = OrderStatusType.ORDER_RECEIVED.key,
-            verificationNote = "",
-            verifiedByUid = "",
-            verifiedByEmail = "",
-            refundAmount = 0,
-            refundReason = "",
-            idempotencyKey = "idem_${orderId}",
-            createdAt = nowTs,
-            updatedAt = nowTs
-        )
-
-        _localFallbackOrders.value = listOf(newOrder) + _localFallbackOrders.value.filterNot { it.id == orderId }
-        _localFallbackPayments.value = listOf(newPayment) + _localFallbackPayments.value.filterNot { it.effectiveId == paymentId }
-        _latestSubmittedOrder.value = newOrder
-        _latestActivePayment.value = newPayment
-
-        viewModelScope.launch {
-            runCatching {
-                repository.submitOrder(
-                    serviceId = service.id,
-                    customerName = cleanName,
-                    customerPhone = cleanPhone,
-                    customerEmail = cleanEmail,
-                    applicantDetailsSummary = cleanSummary,
-                    documentLinks = documentLinks,
-                    upiReference = ""
-                )
+        var confirmedOrder: ServiceOrder? = null
+        runCustomerAction(
+            retry = { initiateOrderAndPayment(service, customerName, customerPhone, customerEmail,
+                applicantDetailsSummary, documentLinks, discountAmount, couponCode, paymentMethod, onCreated) },
+            failureMessage = {
+                confirmedOrder?.let { "Order ${it.orderNumber} saved. Payment setup could not be confirmed. Retry." }
+                    ?: "अभी भेजा नहीं गया · Not sent yet."
             }
-            runCatching {
-                repository.createOrUpdateInitiatedPayment(
-                    paymentId = paymentId,
-                    orderId = orderId,
-                    orderNumber = orderNumber,
-                    receiptNumber = receiptNumber,
-                    customerName = cleanName,
-                    customerPhone = cleanPhone,
-                    customerEmail = cleanEmail,
-                    serviceId = service.id,
-                    serviceTitle = service.title,
-                    serviceCategory = service.category,
-                    serviceCharge = breakdown.serviceCharge,
-                    governmentFee = breakdown.governmentFeeApplied,
+        ) {
+            val draft = orderDraft("payment", service.id)
+            val requestId = saveDraft(draft, mapOf(
+                "name" to customerName, "phone" to customerPhone, "email" to customerEmail,
+                "summary" to applicantDetailsSummary, "documents" to org.json.JSONArray(documentLinks),
+                "discount" to discountAmount, "coupon" to couponCode, "method" to paymentMethod.key
+            ))
+            kotlinx.coroutines.withTimeout(15_000) {
+                val order = repository.submitOrder(service.id, customerName, customerPhone.filter { it.isDigit() },
+                    customerEmail, applicantDetailsSummary, documentLinks, "", requestId).getOrThrow()
+                confirmedOrder = order
+                val breakdown = ServicePaymentBreakdown.calculateForService(
+                    service.copy(price = order.priceSnapshot), discountAmount, couponCode
+                )
+                val settings = repository.getPaymentSettingsFromServer()
+                val payment = repository.createOrUpdateInitiatedPayment(
+                    paymentId = "pay_${order.id}", orderId = order.id, orderNumber = order.orderNumber,
+                    receiptNumber = PaymentNotificationBuilder.generateReceiptNumber(
+                        order.orderNumber, settings.receiptPrefix),
+                    customerName = order.customerName, customerPhone = order.customerPhone,
+                    customerEmail = order.customerEmail, serviceId = order.serviceId,
+                    serviceTitle = order.serviceTitleSnapshot, serviceCategory = service.category,
+                    serviceCharge = order.priceSnapshot.toInt(), governmentFee = breakdown.governmentFeeApplied,
                     governmentFeeNote = breakdown.governmentFeeRangeLabel,
-                    additionalCharges = breakdown.additionalCharges,
-                    taxAmount = breakdown.taxAmount,
-                    discountAmount = breakdown.discountAmount,
-                    couponCode = breakdown.couponCode,
-                    paymentMethod = paymentMethod.key,
-                    upiIdUsed = paySettings.upiId.ifBlank { "adityaonlinecenter@okaxis" },
-                    orderStatusSnapshot = OrderStatusType.ORDER_RECEIVED.key
-                )
+                    additionalCharges = breakdown.additionalCharges, taxAmount = breakdown.taxAmount,
+                    discountAmount = breakdown.discountAmount, couponCode = breakdown.couponCode,
+                    paymentMethod = paymentMethod.key, upiIdUsed = settings.upiId,
+                    orderStatusSnapshot = order.status
+                ).getOrThrow()
+                draft.delete()
+                _latestSubmittedOrder.value = order
+                _latestActivePayment.value = payment
+                onCreated(order, payment)
             }
-            onCreated(newOrder, newPayment)
         }
     }
 
@@ -1635,66 +1271,24 @@ class AdityaViewModel(
         paymentMethod: PaymentMethodType = PaymentMethodType.UPI_QR,
         onSubmitted: (PaymentRecord) -> Unit = {}
     ) {
-        val cleanUtr = transactionReference.trim().uppercase(Locale.US)
-        if (cleanUtr.length < 6) {
-            _statusBannerMessage.value = "Please enter a valid UPI Transaction / UTR ID (minimum 6 characters)."
-            return
-        }
-        val cleanTime = paymentTimestampText.trim().ifBlank {
-            SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date())
-        }
-        val paySettings = paymentSettingsState.value
-        val nowTs = Timestamp.now()
-
-        val basePayment = paymentsState.value.firstOrNull {
-            it.effectiveId == paymentId || (orderId.isNotBlank() && it.orderId == orderId)
-        } ?: _latestActivePayment.value ?: DefaultPaymentSeed.initialPaymentsForUser(currentUserId).first()
-
-        val updatedPayment = basePayment.copy(
-            paymentMethod = paymentMethod.key,
-            upiIdUsed = paySettings.upiId.ifBlank { "adityaonlinecenter@okaxis" },
-            transactionReference = cleanUtr,
-            paymentTimestampText = cleanTime,
-            screenshotPath = screenshotPath.trim(),
-            paymentStatus = PaymentStatusType.PENDING_VERIFICATION.key,
-            updatedAt = nowTs
-        )
-
-        _localFallbackPayments.value = listOf(updatedPayment) +
-            _localFallbackPayments.value.filterNot { it.effectiveId == updatedPayment.effectiveId }
-        _latestActivePayment.value = updatedPayment
-
-        _localFallbackOrders.value = _localFallbackOrders.value.map { ord ->
-            if (ord.id == updatedPayment.orderId || ord.orderNumber == updatedPayment.orderNumber) {
-                ord.copy(
-                    upiReference = cleanUtr,
-                    paymentStatus = PaymentStatusType.PENDING_VERIFICATION.key,
-                    updatedAt = nowTs
-                ).also { _latestSubmittedOrder.value = it }
-            } else ord
-        }
-
-        viewModelScope.launch {
-            val result = runCatching {
-                repository.submitManualUpiPaymentClaim(
-                    paymentId = updatedPayment.effectiveId,
-                    orderId = updatedPayment.orderId,
-                    transactionReference = cleanUtr,
-                    paymentTimestampText = cleanTime,
-                    screenshotPath = screenshotPath,
-                    paymentMethod = paymentMethod.key,
-                    upiIdUsed = paySettings.upiId.ifBlank { "adityaonlinecenter@okaxis" }
-                ).getOrThrow()
+        runCustomerAction(retry = { submitManualPaymentVerification(paymentId, orderId,
+            transactionReference, paymentTimestampText, screenshotPath, paymentMethod, onSubmitted) }) {
+            val payment = (listOfNotNull(_latestActivePayment.value) + paymentsState.value).first {
+                it.effectiveId == paymentId && it.orderId == orderId && it.userId == currentUserId
             }
-            result.fold(
-                onSuccess = {
-                    _statusBannerMessage.value = "Payment UTR $cleanUtr submitted for verification (Pending Verification)."
-                },
-                onFailure = {
-                    _statusBannerMessage.value = "Payment UTR $cleanUtr recorded as Pending Verification."
-                }
-            )
-            onSubmitted(updatedPayment)
+            val utr = transactionReference.trim().uppercase(Locale.US)
+            val draft = orderDraft("payment-utr", paymentId)
+            saveDraft(draft, mapOf("utr" to utr, "time" to paymentTimestampText, "method" to paymentMethod.key))
+            kotlinx.coroutines.withTimeout(15_000) {
+                repository.submitManualUpiPaymentClaim(paymentId, orderId, utr, paymentTimestampText,
+                    "", paymentMethod.key, payment.upiIdUsed).getOrThrow()
+            }
+            draft.delete()
+            val submitted = payment.copy(transactionReference = utr,
+                paymentStatus = PaymentStatusType.PENDING_VERIFICATION.key, updatedAt = Timestamp.now())
+            _latestActivePayment.value = submitted
+            _statusBannerMessage.value = "Verification pending"
+            onSubmitted(submitted)
         }
     }
 
@@ -1711,109 +1305,18 @@ class AdityaViewModel(
         refundAmount: Int = 0,
         refundReason: String = ""
     ) {
-        val existing = paymentsState.value.firstOrNull { it.effectiveId == paymentId } ?: return
-        val nowTs = Timestamp.now()
-        val cleanNote = verificationNote.trim()
-        val cleanUtr = transactionReferenceOverride.trim().ifBlank { existing.transactionReference }
-        val safeRefund = refundAmount.coerceIn(0, existing.finalPayableAmount)
-
-        val updated = existing.copy(
-            paymentStatus = newStatus.key,
-            verificationNote = cleanNote,
-            transactionReference = cleanUtr,
-            verifiedByUid = currentUserId,
-            verifiedByEmail = currentUserEmail ?: "adityakty77@gmail.com",
-            verifiedAt = nowTs,
-            refundAmount = safeRefund,
-            refundReason = refundReason.trim(),
-            updatedAt = nowTs
-        )
-
-        _localFallbackPayments.value = listOf(updated) +
-            _localFallbackPayments.value.filterNot { it.effectiveId == paymentId }
-        if (_latestActivePayment.value?.effectiveId == paymentId) {
-            _latestActivePayment.value = updated
-        }
-
-        val mappedOrderPayStatus = when (newStatus) {
-            PaymentStatusType.PAID -> "verified"
-            PaymentStatusType.PENDING_VERIFICATION -> "pending_verification"
-            PaymentStatusType.FAILED -> "rejected"
-            else -> newStatus.key
-        }
-        _localFallbackOrders.value = _localFallbackOrders.value.map { ord ->
-            if (ord.id == existing.orderId || ord.orderNumber == existing.orderNumber) {
-                ord.copy(
-                    paymentStatus = mappedOrderPayStatus,
-                    upiReference = cleanUtr.ifBlank { ord.upiReference },
-                    updatedAt = nowTs
-                ).also {
-                    if (_latestSubmittedOrder.value?.id == it.id) {
-                        _latestSubmittedOrder.value = it
-                    }
-                }
-            } else ord
-        }
-
-        // Also append in-app notification for immediate customer feedback
-        val (notifTitle, notifBody) = PaymentNotificationBuilder.buildPaymentNotification(
-            orderNumber = existing.orderNumber,
-            serviceTitle = existing.serviceTitle,
-            amount = existing.finalPayableAmount,
-            newStatus = newStatus,
-            receiptNumber = existing.receiptNumber,
-            adminNote = cleanNote
-        )
-        val localCampaign = PushNotificationCampaign(
-            id = "notif_pay_${paymentId}_${newStatus.key}",
-            tenantId = TENANT_ID_ADITYA,
-            title = notifTitle,
-            message = notifBody,
-            category = NotificationTopicCategory.GENERAL_ANNOUNCEMENTS.key,
-            audienceType = NotificationAudienceType.SPECIFIC_USER.key,
-            targetTopic = "order_updates",
-            targetUserId = existing.userId,
-            targetUserEmail = existing.customerEmail,
-            deepLinkRoute = "order:${existing.orderId}",
-            targetServiceId = existing.serviceId,
-            actionLabel = "View Receipt",
-            createdByUid = currentUserId,
-            createdByEmail = currentUserEmail ?: "adityakty77@gmail.com",
-            sendStatus = "IN_APP_DELIVERED",
-            attemptedCount = 1L,
-            acceptedFcmCount = 1L,
-            deliverySummary = "Payment status notification delivered (${newStatus.labelEn})",
-            idempotencyKey = "idem_pay_${paymentId}_${newStatus.key}",
-            createdAt = nowTs,
-            updatedAt = nowTs
-        )
-        _localFallbackNotifications.value = listOf(localCampaign) +
-            _localFallbackNotifications.value.filterNot { it.id == localCampaign.id }
-
+        if (!_isAdmin.value) return
         viewModelScope.launch {
-            val result = runCatching {
-                repository.adminVerifyOrUpdatePayment(
-                    paymentId = paymentId,
-                    newStatus = newStatus,
-                    verificationNote = cleanNote,
-                    transactionReferenceOverride = cleanUtr,
-                    refundAmount = safeRefund,
-                    refundReason = refundReason
-                ).getOrThrow()
-            }
-            result.fold(
-                onSuccess = {
-                    _statusBannerMessage.value = "Payment #${existing.orderNumber} marked as ${newStatus.labelEn} & customer notified."
-                },
-                onFailure = {
-                    _statusBannerMessage.value = "Payment #${existing.orderNumber} updated to ${newStatus.labelEn}."
-                }
-            )
+            val result = repository.adminVerifyOrUpdatePayment(paymentId, newStatus, verificationNote,
+                transactionReferenceOverride, refundAmount, refundReason)
+            _statusBannerMessage.value = if (result.isSuccess) {
+                "Payment updated to ${newStatus.labelEn}."
+            } else "Payment update could not be confirmed."
         }
     }
 
     fun savePaymentSettingsAsAdmin(config: PaymentSettingsConfig) {
-        _localPaymentSettings.value = config
+        if (!_isAdmin.value) return
         viewModelScope.launch {
             val result = runCatching {
                 repository.savePaymentSettingsAsAdmin(config).getOrThrow()
@@ -1823,7 +1326,7 @@ class AdityaViewModel(
                     _statusBannerMessage.value = "UPI & Payment settings saved (${config.upiId})."
                 },
                 onFailure = {
-                    _statusBannerMessage.value = "Payment settings updated for current session (${config.upiId})."
+                    _statusBannerMessage.value = "Payment settings update could not be confirmed."
                 }
             )
         }

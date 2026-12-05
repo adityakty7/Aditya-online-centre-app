@@ -63,6 +63,8 @@ class AdityaRepository(
         Firebase.auth
     )
 
+    fun isCurrentUser(userId: String): Boolean = auth.currentUser?.uid == userId
+
     private fun requireUserId(): String {
         return auth.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
@@ -452,7 +454,8 @@ class AdityaRepository(
         customerEmail: String,
         applicantDetailsSummary: String,
         documentLinks: List<String>,
-        upiReference: String
+        upiReference: String,
+        requestId: String = UUID.randomUUID().toString()
     ): Result<ServiceOrder> {
         val uid = requireUserId()
         val cleanName = customerName.trim()
@@ -471,78 +474,78 @@ class AdityaRepository(
         }
 
         val serviceRef = db.collection("services").document(serviceId)
-        val orderDocId = "ord_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        val orderDocId = "ord_$requestId"
         val orderRef = db.collection("orders").document(orderDocId)
 
         return try {
-            // Fetch trusted service document to verify availability and authoritative price
-            val serviceSnap = serviceRef.get().await()
-            if (!serviceSnap.exists()) {
-                return Result.failure(IllegalStateException("Selected service does not exist in the shared catalogue."))
-            }
-            val isServiceActive = serviceSnap.getBoolean("active") ?: false
-            val isServiceArchived = serviceSnap.getBoolean("isArchived") ?: false
-            if (!isServiceActive || isServiceArchived) {
-                return Result.failure(IllegalStateException("This service is currently inactive and cannot be newly ordered."))
-            }
-            val trustedPrice = serviceSnap.getLong("price") ?: 0L
-            val trustedTitle = serviceSnap.getString("title") ?: "Digital Service"
+            val saved = db.runTransaction { transaction ->
+                val previous = transaction.get(orderRef)
+                if (previous.exists()) {
+                    check(previous.getString("userId") == uid)
+                    check(previous.getString("serviceId") == serviceId)
+                    return@runTransaction previous.toObject(ServiceOrder::class.java)!!.copy(id = orderDocId)
+                }
+                val serviceSnap = transaction.get(serviceRef)
+                check(serviceSnap.exists() && serviceSnap.getBoolean("active") == true &&
+                    serviceSnap.getBoolean("isArchived") != true) { "Selected service is unavailable." }
+                val trustedPrice = serviceSnap.getLong("price") ?: 0L
+                val trustedTitle = serviceSnap.getString("title") ?: "Digital Service"
 
-            val datePart = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-            val randomSuffix = Random.nextInt(1000, 9999)
-            val orderNumber = "AOC-$datePart-$randomSuffix"
+                val datePart = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                val orderNumber = "AOC-$datePart-${requestId.replace("-", "").takeLast(16)}"
 
-            // Never mark as verified based on a client-supplied UPI UTR
-            val initialPaymentStatus = if (cleanUpi.isNotEmpty()) "pending_verification" else "unpaid"
-            val boundedDocs = documentLinks.map { it.trim() }.filter { it.isNotEmpty() }.take(10)
+                // Never mark as verified based on a client-supplied UPI UTR
+                val initialPaymentStatus = if (cleanUpi.isNotEmpty()) "pending_verification" else "unpaid"
+                val boundedDocs = documentLinks.map { it.trim() }.filter { it.isNotEmpty() }.take(10)
 
-            val payload = mapOf(
-                "orderNumber" to orderNumber,
-                "userId" to uid,
-                "customerUid" to uid,
-                "customerName" to cleanName,
-                "customerPhone" to cleanPhone,
-                "customerEmail" to customerEmail.trim(),
-                "sourceChannel" to "android",
-                "serviceId" to serviceId,
-                "serviceTitleSnapshot" to trustedTitle,
-                "priceSnapshot" to trustedPrice,
-                "applicantDetailsSummary" to cleanSummary,
-                "documentLinks" to boundedDocs,
-                "upiReference" to cleanUpi,
-                "paymentStatus" to initialPaymentStatus,
-                "status" to "pending",
-                "adminNotes" to "",
-                "deliveryFileUrl" to "",
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
+                val payload = mapOf(
+                    "orderNumber" to orderNumber,
+                    "userId" to uid,
+                    "customerUid" to uid,
+                    "customerName" to cleanName,
+                    "customerPhone" to cleanPhone,
+                    "customerEmail" to customerEmail.trim(),
+                    "sourceChannel" to "android",
+                    "serviceId" to serviceId,
+                    "serviceTitleSnapshot" to trustedTitle,
+                    "priceSnapshot" to trustedPrice,
+                    "applicantDetailsSummary" to cleanSummary,
+                    "documentLinks" to boundedDocs,
+                    "upiReference" to cleanUpi,
+                    "paymentStatus" to initialPaymentStatus,
+                    "status" to "pending",
+                    "adminNotes" to "",
+                    "deliveryFileUrl" to "",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
 
-            orderRef.set(payload).await()
+                transaction.set(orderRef, payload)
 
-            val createdOrder = ServiceOrder(
-                id = orderDocId,
-                orderNumber = orderNumber,
-                userId = uid,
-                customerUid = uid,
-                customerName = cleanName,
-                customerPhone = cleanPhone,
-                customerEmail = customerEmail.trim(),
-                sourceChannel = "android",
-                serviceId = serviceId,
-                serviceTitleSnapshot = trustedTitle,
-                priceSnapshot = trustedPrice,
-                applicantDetailsSummary = cleanSummary,
-                documentLinks = boundedDocs,
-                upiReference = cleanUpi,
-                paymentStatus = initialPaymentStatus,
-                status = "pending",
-                adminNotes = "",
-                deliveryFileUrl = "",
-                createdAt = Timestamp.now(),
-                updatedAt = Timestamp.now()
-            )
-            Result.success(createdOrder)
+                ServiceOrder(
+                    id = orderDocId,
+                    orderNumber = orderNumber,
+                    userId = uid,
+                    customerUid = uid,
+                    customerName = cleanName,
+                    customerPhone = cleanPhone,
+                    customerEmail = customerEmail.trim(),
+                    sourceChannel = "android",
+                    serviceId = serviceId,
+                    serviceTitleSnapshot = trustedTitle,
+                    priceSnapshot = trustedPrice,
+                    applicantDetailsSummary = cleanSummary,
+                    documentLinks = boundedDocs,
+                    upiReference = cleanUpi,
+                    paymentStatus = initialPaymentStatus,
+                    status = "pending",
+                    adminNotes = "",
+                    deliveryFileUrl = "",
+                    createdAt = Timestamp.now(),
+                    updatedAt = Timestamp.now()
+                )
+            }.await()
+            Result.success(saved)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -555,9 +558,10 @@ class AdityaRepository(
         val path = "orders"
         return db.collection(path)
             .whereEqualTo("userId", userId)
-            .snapshots()
+            .snapshots(com.google.firebase.firestore.MetadataChanges.INCLUDE)
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
+                    if (doc.metadata.hasPendingWrites()) return@mapNotNull null
                     doc.toObject(
                         ServiceOrder::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -575,9 +579,10 @@ class AdityaRepository(
     fun observeAllOrdersForAdmin(): Flow<List<ServiceOrder>> {
         val path = "orders"
         return db.collection(path)
-            .snapshots()
+            .snapshots(com.google.firebase.firestore.MetadataChanges.INCLUDE)
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
+                    if (doc.metadata.hasPendingWrites()) return@mapNotNull null
                     doc.toObject(
                         ServiceOrder::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -639,13 +644,26 @@ class AdityaRepository(
         }
         val docRef = db.collection("orders").document(orderId)
         return try {
-            docRef.update(
-                mapOf(
+            val uid = requireUserId()
+            val paymentRef = db.collection("payments").document("pay_$orderId")
+            db.runTransaction { transaction ->
+                val order = transaction.get(docRef)
+                check(order.getString("userId") == uid)
+                val payment = transaction.get(paymentRef)
+                if (payment.exists()) {
+                    check(payment.getString("userId") == uid && payment.getString("orderId") == orderId)
+                    transaction.update(paymentRef, mapOf(
+                        "transactionReference" to cleanUpi,
+                        "paymentStatus" to "pending_verification",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ))
+                }
+                transaction.update(docRef, mapOf(
                     "upiReference" to cleanUpi,
                     "paymentStatus" to "pending_verification",
                     "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+                ))
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -659,12 +677,17 @@ class AdityaRepository(
         requireUserId()
         val docRef = db.collection("orders").document(orderId)
         return try {
-            docRef.update(
-                mapOf(
-                    "status" to "cancelled",
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val uid = requireUserId()
+            db.runTransaction { transaction ->
+                val order = transaction.get(docRef)
+                check(order.getString("userId") == uid)
+                if (order.getString("status") != "cancelled") {
+                    transaction.update(docRef, mapOf(
+                        "status" to "cancelled",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ))
+                }
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -918,13 +941,14 @@ class AdityaRepository(
         }
     }
 
-    suspend fun checkIsAdmin(userId: String, email: String?): Boolean {
-        if (email != null && email.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)) {
-            return true
-        }
+    suspend fun checkIsAdmin(userId: String): Boolean {
+        val user = auth.currentUser?.takeIf { it.uid == userId } ?: return false
+        if (user.isEmailVerified && user.email == BOOTSTRAPPED_ADMIN_EMAIL) return true
         return try {
-            val adminDoc = db.collection("admins").document(userId).get().await()
-            adminDoc.exists()
+            db.collection("admins").document(userId)
+                .get(com.google.firebase.firestore.Source.SERVER).await().exists()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             false
         }
@@ -1664,46 +1688,33 @@ class AdityaRepository(
         documentIds: List<String>,
         updatedDocumentLinks: List<String>
     ): Result<Unit> {
-        requireUserId()
-        val cleanOrderId = orderId.trim()
-        val cleanLinks = updatedDocumentLinks.map { it.trim().take(500) }.filter { it.isNotBlank() }.take(10)
-        val orderRef = db.collection("orders").document(cleanOrderId)
-
+        val uid = requireUserId()
+        val orderRef = db.collection("orders").document(orderId.trim())
         return try {
-            orderRef.update(
-                mapOf(
-                    "documentLinks" to cleanLinks,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-
-            for (rawDocId in documentIds) {
-                val cleanDocId = rawDocId.trim()
-                if (cleanDocId.isBlank()) continue
-                val docRef = db.collection("documents").document(cleanDocId)
-                runCatching {
-                    val snap = docRef.get().await()
-                    val doc = snap.toObject(
-                        CustomerDocument::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                    if (doc != null) {
-                        val newOrderIds = (doc.attachedOrderIds + cleanOrderId).distinct().take(25)
-                        val newOrderNums = if (orderNumber.isNotBlank()) {
-                            (doc.attachedOrderNumbers + orderNumber.trim().take(60)).distinct().take(25)
-                        } else {
-                            doc.attachedOrderNumbers
-                        }
-                        docRef.update(
-                            mapOf(
-                                "attachedOrderIds" to newOrderIds,
-                                "attachedOrderNumbers" to newOrderNums,
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        ).await()
-                    }
+            val references = documentIds.distinct().take(10).map { db.collection("documents").document(it) }
+            db.runTransaction { transaction ->
+                val order = transaction.get(orderRef).toObject(ServiceOrder::class.java)!!
+                check(order.userId == uid && order.orderNumber == orderNumber)
+                val documents = references.map { ref ->
+                    val doc = transaction.get(ref).toObject(CustomerDocument::class.java)!!
+                    check(doc.userId == uid && DocumentStorageManager.hasPrivateUpload(doc))
+                    ref to doc
                 }
-            }
+                val links = (order.documentLinks + updatedDocumentLinks.map { it.trim().take(500) })
+                    .filter(String::isNotBlank).distinct()
+                check(links.size <= 10) { "This order has reached its document limit." }
+                transaction.update(orderRef, mapOf(
+                    "documentLinks" to links,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ))
+                documents.forEach { (reference, document) ->
+                    transaction.update(reference, mapOf(
+                        "attachedOrderIds" to (document.attachedOrderIds + orderRef.id).distinct().takeLast(25),
+                        "attachedOrderNumbers" to (document.attachedOrderNumbers + order.orderNumber).distinct().takeLast(25),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ))
+                }
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1800,6 +1811,13 @@ class AdityaRepository(
     // ONLINE PAYMENT & DIGITAL RECEIPT REPOSITORY OPERATIONS
     // ========================================================================
 
+    suspend fun getPaymentSettingsFromServer(): PaymentSettingsConfig {
+        val snapshot = db.collection("settings").document(PAYMENT_SETTINGS_DOC_ID)
+            .get(com.google.firebase.firestore.Source.SERVER).await()
+        check(!snapshot.getString("upiId").isNullOrBlank()) { "Payment settings are unavailable." }
+        return checkNotNull(snapshot.toObject(PaymentSettingsConfig::class.java))
+    }
+
     fun observePaymentSettings(): Flow<PaymentSettingsConfig> {
         val docRef = db.collection("settings").document(PAYMENT_SETTINGS_DOC_ID)
         return docRef.snapshots()
@@ -1853,9 +1871,10 @@ class AdityaRepository(
         val collectionRef = db.collection("payments")
         return collectionRef
             .whereEqualTo("userId", userId)
-            .snapshots()
+            .snapshots(com.google.firebase.firestore.MetadataChanges.INCLUDE)
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
+                    if (doc.metadata.hasPendingWrites()) return@mapNotNull null
                     doc.toObject(
                         PaymentRecord::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -1874,9 +1893,10 @@ class AdityaRepository(
     fun observeAllPaymentsForAdmin(): Flow<List<PaymentRecord>> {
         val collectionRef = db.collection("payments")
         return collectionRef
-            .snapshots()
+            .snapshots(com.google.firebase.firestore.MetadataChanges.INCLUDE)
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
+                    if (doc.metadata.hasPendingWrites()) return@mapNotNull null
                     doc.toObject(
                         PaymentRecord::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -1920,17 +1940,11 @@ class AdityaRepository(
         orderStatusSnapshot: String = "order_received"
     ): Result<PaymentRecord> {
         val uid = requireUserId()
-        val cleanPaymentId = paymentId.trim()
-            .ifBlank { "pay_${orderId.ifBlank { System.currentTimeMillis().toString() }}" }
-            .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
-            .take(100)
-        val cleanOrderId = orderId.trim()
-            .ifBlank { "ord_${System.currentTimeMillis()}" }
-            .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
-            .take(100)
-        val cleanOrderNo = orderNumber.trim().removePrefix("#").ifBlank {
-            PaymentNotificationBuilder.generateOrderNumber()
-        }.take(40)
+        require(orderId.isNotBlank() && orderNumber.isNotBlank())
+        val cleanOrderId = orderId
+        val cleanPaymentId = "pay_$orderId"
+        require(paymentId == cleanPaymentId)
+        val cleanOrderNo = orderNumber
         val cleanReceiptNo = receiptNumber.trim().ifBlank {
             PaymentNotificationBuilder.generateReceiptNumber(cleanOrderNo)
         }.take(40)
@@ -1987,8 +2001,16 @@ class AdityaRepository(
         )
 
         return try {
-            docRef.set(payload).await()
-            Result.success(
+            val saved = db.runTransaction { transaction ->
+                val order = transaction.get(db.collection("orders").document(cleanOrderId))
+                check(order.getString("userId") == uid && order.getString("orderNumber") == cleanOrderNo)
+                val previous = transaction.get(docRef)
+                if (previous.exists()) {
+                    val payment = previous.toObject(PaymentRecord::class.java)!!
+                    check(payment.userId == uid && payment.orderId == cleanOrderId)
+                    return@runTransaction payment.copy(id = cleanPaymentId)
+                }
+                transaction.set(docRef, payload)
                 PaymentRecord(
                     id = cleanPaymentId,
                     paymentId = cleanPaymentId,
@@ -2027,7 +2049,8 @@ class AdityaRepository(
                     createdAt = Timestamp.now(),
                     updatedAt = Timestamp.now()
                 )
-            )
+            }.await()
+            Result.success(saved)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2057,8 +2080,6 @@ class AdityaRepository(
         if (cleanUtr.length < 6) {
             return Result.failure(IllegalArgumentException("Please enter a valid UPI Transaction / UTR Reference (at least 6 characters)."))
         }
-        val cleanMethod = PaymentMethodType.fromKey(paymentMethod).key
-        val cleanUpi = upiIdUsed.trim().ifBlank { "adityaonlinecenter@okaxis" }.take(120)
         val cleanTimestamp = paymentTimestampText.trim().ifBlank {
             SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date())
         }.take(80)
@@ -2066,29 +2087,26 @@ class AdityaRepository(
 
         val paymentRef = db.collection("payments").document(cleanPaymentId)
         return try {
-            paymentRef.update(
-                mapOf(
-                    "paymentMethod" to cleanMethod,
-                    "upiIdUsed" to cleanUpi,
+            val orderRef = db.collection("orders").document(cleanOrderId)
+            val uid = requireUserId()
+            db.runTransaction { transaction ->
+                val payment = transaction.get(paymentRef)
+                check(payment.getString("userId") == uid && payment.getString("orderId") == cleanOrderId)
+                val order = transaction.get(orderRef)
+                check(order.getString("userId") == uid)
+                transaction.update(paymentRef, mapOf(
                     "transactionReference" to cleanUtr,
                     "paymentTimestampText" to cleanTimestamp,
                     "screenshotPath" to cleanScreenshot,
                     "paymentStatus" to PaymentStatusType.PENDING_VERIFICATION.key,
                     "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-
-            if (cleanOrderId.isNotBlank()) {
-                runCatching {
-                    db.collection("orders").document(cleanOrderId).update(
-                        mapOf(
-                            "upiReference" to cleanUtr,
-                            "paymentStatus" to "pending_verification",
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
-                }
-            }
+                ))
+                transaction.update(orderRef, mapOf(
+                    "upiReference" to cleanUtr,
+                    "paymentStatus" to "pending_verification",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ))
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -2139,30 +2157,24 @@ class AdityaRepository(
                 "refundReason" to cleanRefundReason,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            paymentRef.update(updates).await()
-
-            // Synchronize linked order paymentStatus & upiReference
-            if (existing.orderId.isNotBlank()) {
-                val mappedOrderPaymentStatus = when (newStatus) {
-                    PaymentStatusType.PAID -> "verified"
-                    PaymentStatusType.PENDING_VERIFICATION -> "pending_verification"
-                    PaymentStatusType.FAILED -> "rejected"
-                    PaymentStatusType.REFUNDED -> "refunded"
-                    PaymentStatusType.PARTIALLY_REFUNDED -> "partially_refunded"
-                    else -> newStatus.key
-                }
-                runCatching {
-                    val orderRef = db.collection("orders").document(existing.orderId)
-                    val orderUpdates = mutableMapOf<String, Any>(
-                        "paymentStatus" to mappedOrderPaymentStatus,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                    if (cleanUtr.isNotBlank()) {
-                        orderUpdates["upiReference"] = cleanUtr
-                    }
-                    orderRef.update(orderUpdates).await()
-                }
+            val orderRef = db.collection("orders").document(existing.orderId)
+            val order = orderRef.get(com.google.firebase.firestore.Source.SERVER).await()
+            check(order.getString("userId") == existing.userId &&
+                order.getString("orderNumber") == existing.orderNumber) {
+                "The payment is not linked to its customer's order."
             }
+            val mappedOrderPaymentStatus = when (newStatus) {
+                PaymentStatusType.PAID -> "verified"
+                PaymentStatusType.PENDING_VERIFICATION -> "pending_verification"
+                PaymentStatusType.FAILED -> "rejected"
+                else -> newStatus.key
+            }
+            val orderUpdates = mutableMapOf<String, Any>(
+                "paymentStatus" to mappedOrderPaymentStatus,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (cleanUtr.isNotBlank()) orderUpdates["upiReference"] = cleanUtr
+            db.batch().update(paymentRef, updates).update(orderRef, orderUpdates).commit().await()
 
             var campaign: PushNotificationCampaign? = null
             if (triggerNotification && existing.userId.isNotBlank() && existing.paymentStatus != newStatus.key) {

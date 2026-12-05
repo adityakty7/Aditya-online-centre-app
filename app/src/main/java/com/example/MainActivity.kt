@@ -32,9 +32,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,11 +44,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -59,13 +52,11 @@ import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -75,7 +66,6 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
@@ -91,7 +81,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -106,12 +95,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -127,12 +117,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.runtime.LaunchedEffect
 import com.example.auth.AuthSessionStore
-import com.example.auth.activateGoogleAdminSession
 import com.example.auth.authStateFlow
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOutUser
 import com.example.data.model.AppLanguage
-import com.example.data.model.BOOTSTRAPPED_ADMIN_EMAIL
 import com.example.data.model.CustomerNotificationPreferencesState
 import com.example.data.model.DefaultCatalogueSeed
 import com.example.data.model.PaymentRecord
@@ -144,8 +132,6 @@ import com.example.push.AdityaFirebaseMessagingService
 import com.example.push.NotificationChannelHelper
 import com.example.ui.components.AdityaBrandEmblem
 import com.example.ui.components.AmbientCyberGlassBackground
-import com.example.ui.components.Glowing3DIconBadge
-import com.example.ui.components.PulsingDotIndicator
 import com.example.ui.components.QuickMenuDialogSection
 import com.example.ui.components.QuickWhatsAppOrderDialog
 import com.example.ui.components.TopBarQuickMenuModalDialog
@@ -168,14 +154,9 @@ import com.example.ui.screens.OrderDetailScreen
 import com.example.ui.screens.ProfileAndHelpScreen
 import com.example.ui.screens.ServiceDetailScreen
 import com.example.ui.theme.AdityaOnlineTheme
-import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricBlueBright
 import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.LuminousPurple
 import com.example.ui.theme.NeonOrange
-import com.example.ui.theme.RoyalBlueAccent
-import com.example.ui.theme.StatusVerifiedGreen
-import com.example.ui.theme.VividViolet
 import com.example.viewmodel.AdityaViewModel
 import com.example.viewmodel.UiState
 import com.google.firebase.Firebase
@@ -307,7 +288,6 @@ fun AppNavigation(
         AuthSessionStore.initialize(context)
     }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val activeSession by AuthSessionStore.sessionFlow.collectAsStateWithLifecycle()
 
     // Temporarily disable startup login gate so app opens directly to Home screen
     var bypassLoginGate by rememberSaveable { mutableStateOf(true) }
@@ -315,8 +295,7 @@ fun AppNavigation(
     var autoOpenAdminPanelOnEnter by rememberSaveable { mutableStateOf(false) }
 
     val user = currentUser
-    val session = activeSession
-    val isAuthenticated = user != null || session != null || bypassLoginGate
+    val isAuthenticated = user != null || bypassLoginGate
 
     val rootStage = when {
         isAuthenticated -> 2
@@ -363,35 +342,33 @@ fun AppNavigation(
                 }
             )
             else -> {
-                val resolvedUid = user?.uid ?: session?.uid ?: "customer_session"
-                val resolvedEmail = user?.email ?: session?.email
-                val resolvedName = user?.displayName ?: session?.displayName ?: ""
-                val resolvedPhone = user?.phoneNumber ?: session?.phoneNumber
-                val isGoogleAdminUser = session?.isAdminGoogle == true ||
-                    resolvedEmail?.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true) == true ||
-                    bypassLoginGate
+                val resolvedUid = user?.uid ?: "customer_session"
+                val resolvedEmail = user?.email
+                val resolvedName = user?.displayName.orEmpty()
+                val resolvedPhone = user?.phoneNumber
 
-                AuthenticatedPortalScreen(
-                    currentUserId = resolvedUid,
-                    currentUserEmail = resolvedEmail,
-                    currentUserDisplayName = resolvedName,
-                    currentUserPhone = resolvedPhone,
-                    initialIsAdmin = isGoogleAdminUser,
-                    autoOpenAdminPanel = autoOpenAdminPanelOnEnter,
-                    onConsumeAutoOpenAdminPanel = {
-                        autoOpenAdminPanelOnEnter = false
-                    },
-                    isHindi = isHindi,
-                    isDarkTheme = isDarkTheme,
-                    onToggleLanguage = onToggleLanguage,
-                    onToggleTheme = onToggleTheme,
-                    pendingDeepLink = pendingDeepLink,
-                    onConsumeDeepLink = onConsumeDeepLink,
-                    onShowSignInScreen = {
-                        AuthSessionStore.clearSession(context)
-                        bypassLoginGate = false
-                    }
-                )
+                androidx.compose.runtime.key(resolvedUid) {
+                    AuthenticatedPortalScreen(
+                        currentUserId = resolvedUid,
+                        currentUserEmail = resolvedEmail,
+                        currentUserDisplayName = resolvedName,
+                        currentUserPhone = resolvedPhone,
+                        autoOpenAdminPanel = autoOpenAdminPanelOnEnter,
+                        onConsumeAutoOpenAdminPanel = {
+                            autoOpenAdminPanelOnEnter = false
+                        },
+                        isHindi = isHindi,
+                        isDarkTheme = isDarkTheme,
+                        onToggleLanguage = onToggleLanguage,
+                        onToggleTheme = onToggleTheme,
+                        pendingDeepLink = pendingDeepLink,
+                        onConsumeDeepLink = onConsumeDeepLink,
+                        onShowSignInScreen = {
+                            AuthSessionStore.clearSession(context)
+                            bypassLoginGate = false
+                        }
+                    )
+                }
             }
         }
     }
@@ -404,7 +381,6 @@ private fun AuthenticatedPortalScreen(
     currentUserEmail: String?,
     currentUserDisplayName: String?,
     currentUserPhone: String? = null,
-    initialIsAdmin: Boolean = false,
     autoOpenAdminPanel: Boolean = false,
     onConsumeAutoOpenAdminPanel: () -> Unit = {},
     isHindi: Boolean,
@@ -421,7 +397,7 @@ private fun AuthenticatedPortalScreen(
     val notificationPrefsRepo = remember(context) { NotificationPreferencesRepository(context.applicationContext) }
 
     val viewModel: AdityaViewModel = viewModel(
-        key = "${currentUserId}_${initialIsAdmin}",
+        key = currentUserId,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
@@ -441,7 +417,7 @@ private fun AuthenticatedPortalScreen(
                     currentUserEmail = currentUserEmail,
                     currentUserDisplayName = currentUserDisplayName,
                     currentUserPhone = currentUserPhone,
-                    initialIsAdmin = initialIsAdmin
+                    noBackupDirectory = app.noBackupFilesDir
                 )
             }
         }
@@ -456,6 +432,7 @@ private fun AuthenticatedPortalScreen(
     val selectedCategoryKey by viewModel.selectedCategoryKey.collectAsStateWithLifecycle()
     val selectedOrderStatusFilter by viewModel.selectedOrderStatusFilter.collectAsStateWithLifecycle()
     val isSubmittingOrder by viewModel.isSubmittingOrder.collectAsStateWithLifecycle()
+    val canRetry by viewModel.canRetry.collectAsStateWithLifecycle()
     val statusBannerMessage by viewModel.statusBannerMessage.collectAsStateWithLifecycle()
     val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
     val contactConfig by viewModel.centerContactConfig.collectAsStateWithLifecycle()
@@ -575,11 +552,9 @@ private fun AuthenticatedPortalScreen(
         onGoogleSignInClicked(
             context = context,
             credentialManager = credentialManager,
-            requestAdminActivation = false,
             onAuthSuccess = { isAdminLogin ->
                 if (isAdminLogin) {
-                    viewModel.activateAdminAccess(currentUserEmail ?: BOOTSTRAPPED_ADMIN_EMAIL)
-                    currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                    if (isAdmin) currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
                 }
             },
             onAuthError = {},
@@ -588,9 +563,8 @@ private fun AuthenticatedPortalScreen(
         )
     }
 
-    LaunchedEffect(autoOpenAdminPanel) {
-        if (autoOpenAdminPanel) {
-            viewModel.activateAdminAccess(currentUserEmail ?: BOOTSTRAPPED_ADMIN_EMAIL)
+    LaunchedEffect(autoOpenAdminPanel, isAdmin) {
+        if (autoOpenAdminPanel && isAdmin) {
             currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
             onConsumeAutoOpenAdminPanel()
         }
@@ -676,6 +650,25 @@ private fun AuthenticatedPortalScreen(
 
     val hasUnreadNotifications = unreadNotificationCount > 0
 
+    LaunchedEffect(currentDestination) {
+        val destination = currentDestination
+        val service = when (destination) {
+            is ScreenDestination.OrderForm -> destination.service
+            is ScreenDestination.OnlinePaymentFlow -> destination.service.takeIf { destination.order == null }
+            else -> null
+        } ?: return@LaunchedEffect
+        viewModel.offerOrderDraftRetry(
+            service = service,
+            onlinePayment = destination is ScreenDestination.OnlinePaymentFlow,
+            onOrderConfirmed = { currentDestination = ScreenDestination.OrderConfirmation(it) },
+            onPaymentReady = { order, payment ->
+                currentDestination = ScreenDestination.OnlinePaymentFlow(
+                    service = service, initialStep = 4, order = order, payment = payment
+                )
+            }
+        )
+    }
+
     val activeTab = when (currentDestination) {
         is ScreenDestination.Home,
         is ScreenDestination.ServiceDetail,
@@ -756,7 +749,7 @@ private fun AuthenticatedPortalScreen(
                                                 MaterialTheme.typography.titleMedium
                                             },
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = Color.White,
+                                            color = MaterialTheme.colorScheme.onBackground,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -767,26 +760,14 @@ private fun AuthenticatedPortalScreen(
                                             Icon(
                                                 imageVector = Icons.Default.LocationOn,
                                                 contentDescription = null,
-                                                tint = ElectricCyan,
+                                                tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(12.dp)
                                             )
                                             Text(
                                                 text = headerLocationText,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = ElectricCyan,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        if (!isCompactHeader) {
-                                            Text(
-                                                text = "YOUR DIGITAL SERVICE PARTNER",
-                                                fontSize = 8.sp,
-                                                lineHeight = 9.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                letterSpacing = 0.5.sp,
-                                                color = Color(0xFF94A3B8),
+                                                color = MaterialTheme.colorScheme.primary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -1067,7 +1048,7 @@ private fun AuthenticatedPortalScreen(
                                 }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = Color(0xFF040915).copy(alpha = 0.96f)
+                                containerColor = MaterialTheme.colorScheme.background
                             )
                         )
                     }
@@ -1080,7 +1061,7 @@ private fun AuthenticatedPortalScreen(
                                 color = ElectricCyan.copy(alpha = 0.28f)
                             )
                             NavigationBar(
-                                containerColor = Color(0xFF050A18).copy(alpha = 0.98f),
+                                containerColor = MaterialTheme.colorScheme.background,
                                 tonalElevation = 0.dp,
                                 windowInsets = NavigationBarDefaults.windowInsets
                             ) {
@@ -1089,10 +1070,6 @@ private fun AuthenticatedPortalScreen(
                                 val isOrdersSelected = activeTab == 2
                                 val isDocumentsSelected = activeTab == 3
                                 val isProfileSelected = activeTab == 4
-                                val pillBrush = Brush.horizontalGradient(
-                                    colors = listOf(ElectricBlue, VividViolet, LuminousPurple)
-                                )
-
                                 NavigationBarItem(
                                     selected = isHomeSelected,
                                     onClick = {
@@ -1105,8 +1082,7 @@ private fun AuthenticatedPortalScreen(
                                             modifier = if (isHomeSelected) {
                                                 Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(pillBrush)
-                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                                             } else {
                                                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -1116,7 +1092,7 @@ private fun AuthenticatedPortalScreen(
                                             Icon(
                                                 imageVector = if (isHomeSelected) Icons.Filled.Home else Icons.Outlined.Home,
                                                 contentDescription = "Home",
-                                                tint = if (isHomeSelected) Color.White else Color(0xFF94A3B8)
+                                                tint = if (isHomeSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     },
@@ -1131,10 +1107,10 @@ private fun AuthenticatedPortalScreen(
                                     },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Color.White,
-                                        selectedTextColor = ElectricCyan,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = Color.Transparent,
-                                        unselectedIconColor = Color(0xFF94A3B8),
-                                        unselectedTextColor = Color(0xFF94A3B8)
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag("nav_tab_home")
                                 )
@@ -1142,12 +1118,9 @@ private fun AuthenticatedPortalScreen(
                                     selected = isAdminSelected,
                                     onClick = {
                                         activeQuickMenuSection = null
-                                        if (!isAdmin) {
-                                            viewModel.activateAdminAccess(
-                                                currentUserEmail ?: BOOTSTRAPPED_ADMIN_EMAIL
-                                            )
-                                        }
-                                        currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                                        if (isAdmin) {
+                                            currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                                        } else triggerGoogleAdminSignInAndOpenPanel()
                                     },
                                     alwaysShowLabel = true,
                                     icon = {
@@ -1155,8 +1128,7 @@ private fun AuthenticatedPortalScreen(
                                             modifier = if (isAdminSelected) {
                                                 Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(pillBrush)
-                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                                             } else {
                                                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -1166,7 +1138,7 @@ private fun AuthenticatedPortalScreen(
                                             Icon(
                                                 imageVector = Icons.Default.AdminPanelSettings,
                                                 contentDescription = "Admin",
-                                                tint = if (isAdminSelected) Color.White else Color(0xFF94A3B8)
+                                                tint = if (isAdminSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     },
@@ -1181,10 +1153,10 @@ private fun AuthenticatedPortalScreen(
                                     },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Color.White,
-                                        selectedTextColor = ElectricCyan,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = Color.Transparent,
-                                        unselectedIconColor = Color(0xFF94A3B8),
-                                        unselectedTextColor = Color(0xFF94A3B8)
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag("nav_tab_admin")
                                 )
@@ -1200,8 +1172,7 @@ private fun AuthenticatedPortalScreen(
                                             modifier = if (isOrdersSelected) {
                                                 Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(pillBrush)
-                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                                             } else {
                                                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -1211,7 +1182,7 @@ private fun AuthenticatedPortalScreen(
                                             Icon(
                                                 imageVector = if (isOrdersSelected) Icons.AutoMirrored.Filled.ReceiptLong else Icons.AutoMirrored.Outlined.ReceiptLong,
                                                 contentDescription = "My Orders",
-                                                tint = if (isOrdersSelected) Color.White else Color(0xFF94A3B8)
+                                                tint = if (isOrdersSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     },
@@ -1226,10 +1197,10 @@ private fun AuthenticatedPortalScreen(
                                     },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Color.White,
-                                        selectedTextColor = ElectricCyan,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = Color.Transparent,
-                                        unselectedIconColor = Color(0xFF94A3B8),
-                                        unselectedTextColor = Color(0xFF94A3B8)
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag("nav_tab_orders")
                                 )
@@ -1245,8 +1216,7 @@ private fun AuthenticatedPortalScreen(
                                             modifier = if (isDocumentsSelected) {
                                                 Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(pillBrush)
-                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                                             } else {
                                                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -1256,7 +1226,7 @@ private fun AuthenticatedPortalScreen(
                                             Icon(
                                                 imageVector = if (isDocumentsSelected) Icons.Filled.Description else Icons.Outlined.Description,
                                                 contentDescription = "Documents",
-                                                tint = if (isDocumentsSelected) Color.White else Color(0xFF94A3B8)
+                                                tint = if (isDocumentsSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     },
@@ -1271,10 +1241,10 @@ private fun AuthenticatedPortalScreen(
                                     },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Color.White,
-                                        selectedTextColor = ElectricCyan,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = Color.Transparent,
-                                        unselectedIconColor = Color(0xFF94A3B8),
-                                        unselectedTextColor = Color(0xFF94A3B8)
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag("nav_tab_documents")
                                 )
@@ -1290,8 +1260,7 @@ private fun AuthenticatedPortalScreen(
                                             modifier = if (isProfileSelected) {
                                                 Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(pillBrush)
-                                                    .border(1.dp, ElectricCyan.copy(alpha = 0.70f), RoundedCornerShape(50))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                                             } else {
                                                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -1301,7 +1270,7 @@ private fun AuthenticatedPortalScreen(
                                             Icon(
                                                 imageVector = if (isProfileSelected) Icons.Filled.Person else Icons.Outlined.Person,
                                                 contentDescription = "Profile",
-                                                tint = if (isProfileSelected) Color.White else Color(0xFF94A3B8)
+                                                tint = if (isProfileSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     },
@@ -1316,10 +1285,10 @@ private fun AuthenticatedPortalScreen(
                                     },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Color.White,
-                                        selectedTextColor = ElectricCyan,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = Color.Transparent,
-                                        unselectedIconColor = Color(0xFF94A3B8),
-                                        unselectedTextColor = Color(0xFF94A3B8)
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag("nav_tab_profile")
                                 )
@@ -1352,12 +1321,9 @@ private fun AuthenticatedPortalScreen(
                             NavigationRailItem(
                                 selected = activeTab == 1,
                                 onClick = {
-                                    if (!isAdmin) {
-                                        viewModel.activateAdminAccess(
-                                            currentUserEmail ?: BOOTSTRAPPED_ADMIN_EMAIL
-                                        )
-                                    }
-                                    currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                                    if (isAdmin) {
+                                            currentDestination = ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
+                                        } else triggerGoogleAdminSignInAndOpenPanel()
                                 },
                                 icon = {
                                     Icon(
@@ -1432,8 +1398,13 @@ private fun AuthenticatedPortalScreen(
                                         text = statusBannerMessage ?: "",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }
                                     )
+                                    if (canRetry) {
+                                        TextButton(onClick = viewModel::retryCustomerAction) {
+                                            Text(if (isHindi) "फिर कोशिश करें" else "Retry")
+                                        }
+                                    }
                                     IconButton(
                                         onClick = { viewModel.clearBannerMessage() },
                                         modifier = Modifier.minimumInteractiveComponentSize()
@@ -1477,6 +1448,17 @@ private fun AuthenticatedPortalScreen(
                             modifier = Modifier.fillMaxSize(),
                             label = "screen_open_close_transition"
                         ) { destination ->
+                            if (destination is ScreenDestination.AdminDashboard && !isAdmin) return@AnimatedContent
+                            if (currentUserId == "customer_session" &&
+                                destination !is ScreenDestination.Home && destination !is ScreenDestination.ServiceDetail) {
+                                Column(Modifier.padding(20.dp)) {
+                                    Text(if (isHindi) "जारी रखने के लिए साइन इन करें।" else "Sign in to continue.")
+                                    TextButton(onClick = onShowSignInScreen) {
+                                        Text(if (isHindi) "साइन इन" else "Sign in")
+                                    }
+                                }
+                                return@AnimatedContent
+                            }
                             when (destination) {
                                 is ScreenDestination.Home -> {
                                     HomeCatalogueScreen(
@@ -1500,6 +1482,8 @@ private fun AuthenticatedPortalScreen(
                                         defaultCustomerPhone = userProfile?.phone?.ifBlank { currentUserPhone ?: "" }
                                             ?: (currentUserPhone ?: ""),
                                         defaultCustomerAddress = userProfile?.address ?: "Kateya, Gopalganj, Bihar",
+                                        canPlaceOrder = currentUserId != "customer_session",
+                                        onSignInRequired = onShowSignInScreen,
                                         onQuickWhatsAppOrder = { service, customerName, customerPhone, detailsSummary ->
                                             viewModel.submitOrder(
                                                 serviceId = service.id,
@@ -1555,6 +1539,8 @@ private fun AuthenticatedPortalScreen(
                                         defaultCustomerPhone = userProfile?.phone?.ifBlank { currentUserPhone ?: "" }
                                             ?: (currentUserPhone ?: ""),
                                         defaultCustomerAddress = userProfile?.address ?: "Kateya, Gopalganj, Bihar",
+                                        canPlaceOrder = currentUserId != "customer_session",
+                                        onSignInRequired = onShowSignInScreen,
                                         onQuickWhatsAppOrder = { customerName, customerPhone, detailsSummary ->
                                             viewModel.submitOrder(
                                                 serviceId = latestService.id,
@@ -1654,7 +1640,7 @@ private fun AuthenticatedPortalScreen(
                                             payments.firstOrNull { it.effectiveId == initPay.effectiveId } ?: initPay
                                         } ?: destination.order?.let { ord ->
                                             viewModel.findOrBuildPaymentForOrder(ord)
-                                        } ?: latestActivePayment
+                                        } ?: latestActivePayment?.takeIf { it.serviceId == destination.service.id }
                                     }
                                     OnlinePaymentAndReceiptFlowScreen(
                                         service = destination.service,
@@ -1664,12 +1650,12 @@ private fun AuthenticatedPortalScreen(
                                         businessSettings = contactConfig,
                                         paymentSettings = paymentSettings,
                                         language = if (isHindi) AppLanguage.HINDI else AppLanguage.ENGLISH,
-                                        defaultCustomerName = userProfile?.name?.ifBlank { currentUserDisplayName ?: "Rohan Kumar" }
-                                            ?: (currentUserDisplayName ?: "Rohan Kumar"),
-                                        defaultCustomerPhone = userProfile?.phone?.ifBlank { currentUserPhone ?: "9876543210" }
-                                            ?: (currentUserPhone ?: "9876543210"),
-                                        defaultCustomerEmail = userProfile?.email?.ifBlank { currentUserEmail ?: "customer@adityaonline.in" }
-                                            ?: (currentUserEmail ?: "customer@adityaonline.in"),
+                                        defaultCustomerName = userProfile?.name?.ifBlank { currentUserDisplayName ?: "" }
+                                            ?: (currentUserDisplayName ?: ""),
+                                        defaultCustomerPhone = userProfile?.phone?.ifBlank { currentUserPhone ?: "" }
+                                            ?: (currentUserPhone ?: ""),
+                                        defaultCustomerEmail = userProfile?.email?.ifBlank { currentUserEmail ?: "" }
+                                            ?: (currentUserEmail ?: ""),
                                         isAdminUser = isAdmin,
                                         initialStepNumber = destination.initialStep,
                                         onInitiateOrderAndPayment = { name, phone, email, summary, docLinks, discount, coupon, method, onCreated ->
@@ -1754,8 +1740,14 @@ private fun AuthenticatedPortalScreen(
                                         ?.find { it.id == destination.orderId }
                                         ?: destination.initialOrder
 
+                                    val confirmedPaymentConfig by viewModel.confirmedPaymentSettings.collectAsStateWithLifecycle()
+                                    LaunchedEffect(destination.orderId) {
+                                        viewModel.refreshPaymentSettings()
+                                        viewModel.offerUtrDraftRetry(destination.orderId)
+                                    }
                                     OrderDetailScreen(
                                         order = liveOrder,
+                                        paymentConfig = confirmedPaymentConfig,
                                         isHindi = isHindi,
                                         isAdmin = isAdmin,
                                         onBack = { currentDestination = ScreenDestination.MyOrders },
@@ -2130,7 +2122,8 @@ private fun AuthenticatedPortalScreen(
                         currentDestination = ScreenDestination.ServiceDetail(svc)
                     },
                     onSelectServiceForWhatsApp = { svc ->
-                        quickWhatsAppServiceFromMenu = svc
+                        if (currentUserId == "customer_session") onShowSignInScreen()
+                        else quickWhatsAppServiceFromMenu = svc
                     },
                     onAddNewServiceAsAdmin = {
                         currentDestination = ScreenDestination.Home
@@ -2143,8 +2136,7 @@ private fun AuthenticatedPortalScreen(
                         currentDestination = ScreenDestination.MyOrders
                     },
                     onOpenAdminDashboard = {
-                        viewModel.activateAdminAccess(currentUserEmail ?: BOOTSTRAPPED_ADMIN_EMAIL)
-                        currentDestination = ScreenDestination.AdminDashboard()
+                        if (isAdmin) currentDestination = ScreenDestination.AdminDashboard()
                     },
                     onAdminGoogleLoginAndOpenDashboard = triggerGoogleAdminSignInAndOpenPanel
                 )

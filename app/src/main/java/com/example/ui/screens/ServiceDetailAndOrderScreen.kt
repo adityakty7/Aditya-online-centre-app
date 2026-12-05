@@ -1,9 +1,6 @@
 package com.example.ui.screens
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -27,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,22 +76,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.model.CenterContactConfig
 import com.example.data.model.CustomerDocument
 import com.example.data.model.DocumentRequirementSpec
@@ -105,7 +104,6 @@ import com.example.data.model.ServiceOrder
 import com.example.data.model.WhatsAppOrderHelper
 import com.example.ui.components.CustomerDocumentLockerDialog
 import com.example.ui.components.CustomerDocumentLockerStore
-import com.example.ui.components.DynamicUpiQrAndPayCard
 import com.example.ui.components.FuturisticGradientButton
 import com.example.ui.components.OrderReceiptPreviewDialog
 import com.example.ui.components.PhotoSignatureResizerDialog
@@ -117,15 +115,12 @@ import com.example.ui.components.WhatsAppBrandGreen
 import com.example.ui.components.bounceClick
 import com.example.ui.components.glassCardContainerColor
 import com.example.ui.components.launchExternalUriSafely
-import com.example.ui.theme.BlueToPurpleGradientBrush
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.ElectricBlueBright
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.FuturisticCardBorderBrush
 import com.example.ui.theme.LuminousPurple
 import com.example.ui.theme.NeonOrange
-import com.example.ui.theme.PurpleToCyanGradientBrush
-import com.example.ui.theme.RoyalBlueAccent
 import com.example.ui.theme.StatusErrorRed
 import com.example.ui.theme.StatusVerifiedGreen
 
@@ -139,6 +134,8 @@ fun ServiceDetailScreen(
     defaultCustomerName: String = "",
     defaultCustomerPhone: String = "",
     defaultCustomerAddress: String = "Kateya, Gopalganj, Bihar",
+    canPlaceOrder: Boolean = true,
+    onSignInRequired: () -> Unit = {},
     onQuickWhatsAppOrder: (
         customerName: String,
         customerPhone: String,
@@ -248,21 +245,9 @@ fun ServiceDetailScreen(
                             .fillMaxWidth()
                             .height(176.dp)
                             .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF111B2C))
                     ) {
-                        if (service.imageUrl.isNotBlank()) {
-                            ServiceCoverImagePreview(
-                                imageUrl = service.imageUrl,
-                                contentDescription = service.localizedTitle(isHindi),
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_cyber_hero),
-                                contentDescription = service.localizedTitle(isHindi),
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
+                        ServiceCoverImagePreview(service, Modifier.fillMaxSize(), artworkScale = ContentScale.Fit)
 
                         // Subtle Bottom Vignette Overlay on Hero Image
                         Box(
@@ -272,7 +257,8 @@ fun ServiceDetailScreen(
                                     Brush.verticalGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            Color(0xCC040814)
+                                            Color.Transparent,
+                                            Color(0x99040814)
                                         )
                                     )
                                 )
@@ -635,7 +621,7 @@ fun ServiceDetailScreen(
                 }
 
                 Button(
-                    onClick = { showWhatsAppOrderDialog = true },
+                    onClick = { if (canPlaceOrder) showWhatsAppOrderDialog = true else onSignInRequired() },
                     enabled = service.active,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -756,16 +742,12 @@ fun OrderApplicationScreen(
         label = "apply_step_progress"
     )
 
-    val docPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val label = uri.lastPathSegment?.substringAfterLast('/') ?: "document_${attachedDocs.size + 1}.pdf"
-            if (attachedDocs.size < 10 && !attachedDocs.contains(label)) {
-                attachedDocs.add(label)
-            }
-        }
-    }
+    val privateVaultReferences = customerDocuments.filter {
+        it.saveForFutureOrders && com.example.data.repository.DocumentStorageManager.hasPrivateUpload(it)
+    }.map { it.toOrderAttachmentReference() }.toSet()
+    val privateDocumentReferences = attachedDocs.filter { it in privateVaultReferences }
+    val documentNotes = attachedDocs.filterNot { it in privateVaultReferences }
+        .joinToString("; ").take(600)
 
     val primaryFieldLabel = when (service.category) {
         "resume" -> if (isHindi) "शिक्षा और योग्यता (उदा. 12वीं, B.A., कंप्यूटर ज्ञान)" else "Qualifications & Skills (e.g., 12th, B.Sc, Tally, DCA)"
@@ -1087,7 +1069,9 @@ fun OrderApplicationScreen(
                             }
 
                             val reusableDocs = remember(customerDocuments) {
-                                customerDocuments.filter { it.saveForFutureOrders }
+                                customerDocuments.filter {
+                                    it.saveForFutureOrders && com.example.data.repository.DocumentStorageManager.hasPrivateUpload(it)
+                                }
                             }
 
                             service.requirements.forEach { rawReq ->
@@ -1105,9 +1089,7 @@ fun OrderApplicationScreen(
                                         }
                                     }
                                 }
-                                val formattedRef = matchingVaultDoc?.let {
-                                    "[DOC:${it.id}] ${it.documentName} (${it.fileName} • ${it.formattedFileSize()})"
-                                }
+                                val formattedRef = matchingVaultDoc?.toOrderAttachmentReference()
                                 val isAlreadyAttached = formattedRef != null && attachedDocs.contains(formattedRef)
 
                                 Surface(
@@ -1211,8 +1193,8 @@ fun OrderApplicationScreen(
                         onValueChange = { externalDocLinkInput = it },
                         label = {
                             Text(
-                                if (isHindi) "Google Drive लिंक या दस्तावेज़ नाम जोड़ें"
-                                else "Paste Drive Link or Document Reference"
+                                if (isHindi) "दस्तावेज़ का संदर्भ लिखें"
+                                else "Document reference note"
                             )
                         },
                         singleLine = true,
@@ -1226,7 +1208,7 @@ fun OrderApplicationScreen(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                docPickerLauncher.launch(arrayOf("application/pdf", "image/*"))
+                                onOpenDocumentUploadVault("")
                             },
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f)),
@@ -1272,7 +1254,7 @@ fun OrderApplicationScreen(
                                 .bounceClick()
                         ) {
                             Text(
-                                text = if (isHindi) "लिंक जोड़ें" else "Add Link",
+                                text = if (isHindi) "संदर्भ जोड़ें" else "Add Reference",
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -1435,18 +1417,11 @@ fun OrderApplicationScreen(
                         )
                     }
 
-                    // Dynamic Custom-Amount UPI QR Code & 1-Tap Pay via UPI App
-                    DynamicUpiQrAndPayCard(
-                        amountInr = effectiveFee,
-                        orderNote = "${service.title} - ${applicantName.ifBlank { "Order" }}",
-                        isHindi = isHindi
-                    )
-
                     Text(
                         text = if (isHindi) {
-                            "आप अभी या ऑर्डर सबमिट करने के बाद UPI के माध्यम से ₹$effectiveFee का भुगतान कर सकते हैं। सुरक्षा नियम: केवल UTR नंबर डालने से ऑर्डर 'Paid' नहीं माना जाता — एडमिन सत्यापन के बाद ही भुगतान Verified होता है।"
+                            "पहले ऑर्डर भेजें। ऑर्डर की पुष्टि के बाद भुगतान करें।"
                         } else {
-                            "Pay ₹$effectiveFee via any UPI app now or after submitting. Security Rule: Providing a UTR marks payment as 'Pending Verification' until verified by the admin."
+                            "Submit the order first. Payment is available after the order is confirmed."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1520,7 +1495,7 @@ fun OrderApplicationScreen(
                     )
                     OrderSummaryLine(
                         label = if (isHindi) "संलग्न दस्तावेज़" else "Attached Documents",
-                        value = "${attachedDocs.size} ${if (isHindi) "फाइल/लिंक" else "items"}"
+                        value = "${privateDocumentReferences.size} ${if (isHindi) "फ़ाइलें" else "files"}"
                     )
                     OrderSummaryLine(
                         label = if (isHindi) "देय सेवा शुल्क" else "Payable Fee",
@@ -1543,6 +1518,7 @@ fun OrderApplicationScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
         }
@@ -1577,13 +1553,14 @@ fun OrderApplicationScreen(
                     if (customInstructions.isNotBlank()) {
                         append(" | Instructions: ").append(customInstructions.trim())
                     }
+                    if (documentNotes.isNotBlank()) append(" | Document references: ").append(documentNotes)
                 }
 
                 onSubmitOrder(
                     applicantName.trim(),
                     applicantPhone.trim(),
                     combinedDetails,
-                    attachedDocs.toList(),
+                    privateDocumentReferences,
                     upiReference.trim()
                 )
             },
@@ -1591,7 +1568,7 @@ fun OrderApplicationScreen(
             cornerRadius = 50.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .heightIn(min = 54.dp)
                 .testTag("submit_order_button")
         ) {
             if (isSubmitting) {
@@ -1618,10 +1595,7 @@ fun OrderApplicationScreen(
                 },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                color = Color.White
             )
         }
 
@@ -1655,6 +1629,7 @@ fun OrderApplicationScreen(
                     if (customInstructions.isNotBlank()) {
                         append(" | Instructions: ").append(customInstructions.trim())
                     }
+                    if (documentNotes.isNotBlank()) append(" | Document references: ").append(documentNotes)
                 }
 
                 val waUrl = WhatsAppOrderHelper.buildServiceOrderWhatsAppUrl(
@@ -1669,7 +1644,7 @@ fun OrderApplicationScreen(
                         if (secondaryDynamicField.isNotBlank()) append(" | ").append(secondaryDynamicField.trim())
                         if (customInstructions.isNotBlank()) append(" | ").append(customInstructions.trim())
                     },
-                    documentLinks = attachedDocs.toList(),
+                    documentLinks = privateDocumentReferences,
                     upiReference = upiReference.trim(),
                     isHindi = isHindi
                 )
@@ -1678,7 +1653,7 @@ fun OrderApplicationScreen(
                     applicantName.trim(),
                     applicantPhone.trim(),
                     combinedDetails,
-                    attachedDocs.toList(),
+                    privateDocumentReferences,
                     upiReference.trim()
                 )
                 launchExternalUriSafely(context, waUrl)
