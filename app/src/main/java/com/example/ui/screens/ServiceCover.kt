@@ -1,18 +1,20 @@
 package com.example.ui.screens
 
-import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.ServiceItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // These photos were shipped as catalogue or editor presets. Recognize them locally
 // so existing Firestore documents also display the bundled artwork offline.
@@ -67,29 +69,30 @@ internal fun ServiceCoverImagePreview(
 ) {
     val url = service.imageUrl.trim()
     val preset = legacyServiceCover(url)
-    val cover = painterResource(preset ?: defaultServiceCover(service))
-    if (url.startsWith("data:image/")) {
-        val bitmap = remember(url) {
-            runCatching {
-                val bytes = Base64.decode(url.substringAfter("base64,"), Base64.DEFAULT)
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-            }.getOrNull()
-        }
-        if (bitmap != null) {
-            Image(bitmap, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
-            return
+    val fallback = preset ?: defaultServiceCover(service)
+    val isInline = url.startsWith("data:image/")
+    var inlineImage by remember(url) { mutableStateOf<ByteArray?>(null) }
+    if (isInline) {
+        LaunchedEffect(url) {
+            inlineImage = withContext(Dispatchers.Default) {
+                val payload = url.substringAfter("base64,", "")
+                if (payload.isEmpty()) null
+                else runCatching { Base64.decode(payload, Base64.DEFAULT) }.getOrNull()
+            }
         }
     }
-    if (preset == null && url.startsWith("https://")) {
-        AsyncImage(
-            model = url,
-            contentDescription = null,
-            placeholder = cover,
-            error = cover,
-            modifier = modifier,
-            contentScale = ContentScale.Crop
-        )
-    } else {
-        Image(cover, contentDescription = null, modifier = modifier, contentScale = artworkScale)
+    val customModel = when {
+        isInline -> inlineImage
+        preset == null && url.startsWith("https://") -> url
+        else -> null
     }
+    var customImageFailed by remember(customModel) { mutableStateOf(false) }
+    val showCustomImage = customModel != null && !customImageFailed
+    AsyncImage(
+        model = if (showCustomImage) customModel else fallback,
+        contentDescription = null,
+        modifier = modifier,
+        onError = { if (showCustomImage) customImageFailed = true },
+        contentScale = if (showCustomImage) ContentScale.Crop else artworkScale
+    )
 }

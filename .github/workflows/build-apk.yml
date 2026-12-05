@@ -57,6 +57,21 @@ jobs:
       version: ${{ steps.verify.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check production release configuration
+        env:
+          PRODUCTION_GOOGLE_SERVICES_JSON: ${{ secrets.PRODUCTION_GOOGLE_SERVICES_JSON }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=0
+          for name in PRODUCTION_GOOGLE_SERVICES_JSON RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing production configuration or signing secret: $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -72,12 +87,6 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          for name in PRODUCTION_GOOGLE_SERVICES_JSON RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::Missing production configuration or signing secret: $name"
-              exit 1
-            fi
-          done
           umask 077
           export KEYSTORE_PATH="$RUNNER_TEMP/aditya-release.jks"
           trap 'rm -f app/google-services.json "$KEYSTORE_PATH"' EXIT

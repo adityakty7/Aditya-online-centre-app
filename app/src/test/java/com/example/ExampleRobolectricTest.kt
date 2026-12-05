@@ -129,6 +129,7 @@ class ExampleRobolectricTest {
     @Test
     fun verifyReferenceHomeScreenOn360dpAnd393dpPhonesAndHelpfulEmptyCategoryState() {
         var supportOpened = false
+        var selectedKey by androidx.compose.runtime.mutableStateOf("all")
         val customCategories = DefaultCategorySeed.categories + listOf(
             ServiceCategoryItem(
                 id = "csc_banking",
@@ -146,12 +147,14 @@ class ExampleRobolectricTest {
                     HomeCatalogueScreen(
                         servicesState = UiState.Success(DefaultCatalogueSeed.services),
                         searchQuery = "",
-                        selectedCategory = ServiceCategory.ALL,
+                        selectedCategory = ServiceCategory.fromKey(selectedKey),
+                        selectedCategoryKey = selectedKey,
                         categories = customCategories,
                         isHindi = false,
                         isAdmin = false,
                         onSearchQueryChange = {},
-                        onSelectCategory = {},
+                        onSelectCategory = { selectedKey = it.key },
+                        onSelectCategoryKey = { selectedKey = it },
                         onSelectService = {},
                         onSeedCatalogueAsAdmin = {},
                         onSaveServiceAsAdmin = {},
@@ -180,10 +183,16 @@ class ExampleRobolectricTest {
             "cat_grid_csc_banking"
         )
         expectedGridTags.forEach { tag ->
+            composeTestRule.onNodeWithTag("home_catalogue_list").performScrollToNode(hasTestTag(tag))
             composeTestRule.onNodeWithTag(tag).assertIsDisplayed()
         }
 
+        composeTestRule.onNodeWithTag("cat_grid_csc_banking").performClick()
+        composeTestRule.runOnIdle { assertEquals("csc_banking", selectedKey) }
+
         // Click PAN Card category and verify real PAN service filtering
+        composeTestRule.onNodeWithTag("home_catalogue_list")
+            .performScrollToNode(hasTestTag("cat_grid_pan_card"))
         composeTestRule.onNodeWithTag("cat_grid_pan_card").performClick()
         composeTestRule.onNodeWithTag("home_catalogue_list")
             .performScrollToNode(hasTestTag("active_shortcut_filter_banner"))
@@ -191,7 +200,7 @@ class ExampleRobolectricTest {
 
         // Scroll back to grid and click Flight Ticket category (assisted booking) to verify helpful empty state
         composeTestRule.onNodeWithTag("home_catalogue_list")
-            .performScrollToNode(hasTestTag("service_categories_grid"))
+            .performScrollToNode(hasTestTag("cat_grid_flight_ticket"))
         composeTestRule.onNodeWithTag("cat_grid_flight_ticket").performClick()
         composeTestRule.onNodeWithTag("home_catalogue_list")
             .performScrollToNode(hasTestTag("empty_category_helpful_card"))
@@ -1453,7 +1462,7 @@ class ExampleRobolectricTest {
         // Test clicking every single one of the 12 category cards individually
         twelveCategories.forEach { (cardTag, expectedTitle) ->
             composeTestRule.onNodeWithTag("home_catalogue_list")
-                .performScrollToNode(hasTestTag("service_categories_grid"))
+                .performScrollToNode(hasTestTag(cardTag))
             composeTestRule.onNodeWithTag(cardTag).assertIsDisplayed()
             composeTestRule.onNodeWithTag(cardTag).performClick()
             // Perform rapid second tap to verify repeated-tap protection (must stay selected, never unselect)
@@ -1474,7 +1483,7 @@ class ExampleRobolectricTest {
 
         // Verify empty category state for Flight Ticket (0 active services in seed)
         composeTestRule.onNodeWithTag("home_catalogue_list")
-            .performScrollToNode(hasTestTag("service_categories_grid"))
+            .performScrollToNode(hasTestTag("cat_grid_flight_ticket"))
         composeTestRule.onNodeWithTag("cat_grid_flight_ticket").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("home_catalogue_list")
@@ -1483,7 +1492,7 @@ class ExampleRobolectricTest {
 
         // Verify PAN Card category shows PAN service and allows opening service details
         composeTestRule.onNodeWithTag("home_catalogue_list")
-            .performScrollToNode(hasTestTag("service_categories_grid"))
+            .performScrollToNode(hasTestTag("cat_grid_pan_card"))
         composeTestRule.onNodeWithTag("cat_grid_pan_card").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("home_catalogue_list")

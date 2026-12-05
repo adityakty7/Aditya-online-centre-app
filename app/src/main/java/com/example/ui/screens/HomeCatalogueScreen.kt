@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -116,6 +117,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.CenterContactConfig
 import com.example.data.model.DefaultCatalogueSeed
@@ -151,6 +153,8 @@ import com.example.ui.theme.StatusVerifiedGreen
 import com.example.ui.theme.VividViolet
 import com.example.viewmodel.UiState
 import kotlinx.coroutines.launch
+
+private val catalogueWhitespace = Regex("\\s+")
 
 fun ServiceCategory.iconAndAccent(): Pair<ImageVector, Color> = when (this) {
     ServiceCategory.ALL -> Icons.Default.AutoAwesome to ElectricCyan
@@ -531,9 +535,9 @@ fun HomeCatalogueScreen(
         searchQuery,
         selectedCategoryKey,
         activeShortcutSpec,
-        isHindi,
         isAdmin
     ) {
+        val q = searchQuery.trim().lowercase().replace(catalogueWhitespace, " ")
         val rawList = when (servicesState) {
             is UiState.Success -> {
                 servicesState.data.ifEmpty { DefaultCatalogueSeed.services }
@@ -574,12 +578,13 @@ fun HomeCatalogueScreen(
                         item.category.equals(selectedCategoryKey, ignoreCase = true)
                 }
 
-                val q = searchQuery.trim().lowercase().replace(Regex("\\s+"), " ")
                 val matchesQuery = q.isEmpty() || matchesIncomeCertificateAlias(q, item.title, item.titleHi) ||
                     item.title.lowercase().contains(q) ||
                     item.titleHi.lowercase().contains(q) ||
                     item.shortDescription.lowercase().contains(q) ||
+                    item.shortDescriptionHi.lowercase().contains(q) ||
                     item.description.lowercase().contains(q) ||
+                    item.descriptionHi.lowercase().contains(q) ||
                     item.category.lowercase().contains(q)
                 notArchived && visibleToCustomer && matchesShortcutOrCategory && matchesQuery
             }
@@ -603,7 +608,6 @@ fun HomeCatalogueScreen(
         isAllServicesCatalogueMode = false
         onSearchQueryChange("")
         onSelectCategoryKey("all")
-        onSelectCategory(ServiceCategory.ALL)
         coroutineScope.launch {
             runCatching { listState.animateScrollToItem(0) }
         }
@@ -626,7 +630,6 @@ fun HomeCatalogueScreen(
         isAllServicesCatalogueMode = false
         activeShortcutSpec = spec
         onSelectCategoryKey(spec.targetCategoryKey)
-        onSelectCategory(ServiceCategory.fromKey(spec.targetCategoryKey))
 
         if (!isDuplicateRapidTap) {
             coroutineScope.launch {
@@ -641,7 +644,6 @@ fun HomeCatalogueScreen(
         isAllServicesCatalogueMode = false
         onSearchQueryChange("")
         onSelectCategoryKey("all")
-        onSelectCategory(ServiceCategory.ALL)
         coroutineScope.launch {
             val targetIdx = if (isAdmin) 4 else 3
             runCatching { listState.animateScrollToItem(targetIdx) }
@@ -658,7 +660,6 @@ fun HomeCatalogueScreen(
         isAllServicesCatalogueMode = true
         onSearchQueryChange("")
         onSelectCategoryKey("all")
-        onSelectCategory(ServiceCategory.ALL)
         if (!isDuplicateRapidTap) {
             coroutineScope.launch {
                 val targetIdx = if (isAdmin) 4 else 3
@@ -672,6 +673,8 @@ fun HomeCatalogueScreen(
         val isTwoColumnGrid = screenWidth >= 600.dp
         val isCompactNarrow = screenWidth < 360.dp
         val featuredCardWidth = (screenWidth - 40.dp).coerceIn(248.dp, 284.dp)
+
+        val fontScale = LocalDensity.current.fontScale
 
         LazyColumn(
             state = listState,
@@ -790,18 +793,16 @@ fun HomeCatalogueScreen(
                 )
             }
 
-            // 5. ALL SERVICES SECTION ("All Services" + "View All" + Responsive 4-Column Category Grid)
-            item(key = "all_services_four_column_grid") {
-                AllServicesFourColumnGridSection(
-                    categories = referenceGridCategories,
-                    selectedShortcutId = activeShortcutSpec?.id,
-                    selectedCategoryKey = selectedCategoryKey,
-                    isHindi = isHindi,
-                    screenWidth = screenWidth,
-                    onSelectShortcut = handleSelectShortcut,
-                    onViewAllClick = handleViewAllServices
-                )
-            }
+            serviceCategoryGrid(
+                categories = referenceGridCategories,
+                selectedShortcutId = activeShortcutSpec?.id,
+                selectedCategoryKey = selectedCategoryKey,
+                isHindi = isHindi,
+                screenWidth = screenWidth,
+                fontScale = fontScale,
+                onSelectShortcut = handleSelectShortcut,
+                onViewAllClick = handleViewAllServices
+            )
 
             item(key = "special_support_card_section") {
                 SpecialSupportHighlightCard(
@@ -1039,7 +1040,6 @@ fun HomeCatalogueScreen(
                         dynamicCategories.forEach { categoryItem ->
                             val selected = activeShortcutSpec == null &&
                                 categoryItem.key.equals(selectedCategoryKey, ignoreCase = true)
-                            val fallbackEnum = ServiceCategory.fromKey(categoryItem.key)
                             val (catIcon, catAccent) = if (categoryItem.key.equals("all", ignoreCase = true)) {
                                 ServiceCategory.ALL.iconAndAccent()
                             } else {
@@ -1049,15 +1049,8 @@ fun HomeCatalogueScreen(
                             Surface(
                                 onClick = {
                                     activeShortcutSpec = null
-                                    if (categoryItem.key.equals("all", ignoreCase = true)) {
-                                        isAllServicesCatalogueMode = true
-                                        onSelectCategoryKey("all")
-                                        onSelectCategory(ServiceCategory.ALL)
-                                    } else {
-                                        isAllServicesCatalogueMode = false
-                                        onSelectCategoryKey(categoryItem.key)
-                                        onSelectCategory(fallbackEnum)
-                                    }
+                                    isAllServicesCatalogueMode = categoryItem.key.equals("all", ignoreCase = true)
+                                    onSelectCategoryKey(categoryItem.key)
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (selected) {
@@ -1647,8 +1640,8 @@ private fun PopularServiceLinks(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Image(
-                        painterResource(item.drawableResId), contentDescription = null,
+                    AsyncImage(
+                        model = item.drawableResId, contentDescription = null,
                         modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp))
                     )
                     Text(item.localizedLabel(isHindi), Modifier.weight(1f), color = CrispWhite,
@@ -1660,17 +1653,16 @@ private fun PopularServiceLinks(
     }
 }
 
-@Composable
-private fun AllServicesFourColumnGridSection(
+private fun LazyListScope.serviceCategoryGrid(
     categories: List<HomeServiceShortcutSpec>,
     selectedShortcutId: String?,
     selectedCategoryKey: String,
     isHindi: Boolean,
     screenWidth: Dp,
+    fontScale: Float,
     onSelectShortcut: (HomeServiceShortcutSpec) -> Unit,
     onViewAllClick: () -> Unit
 ) {
-    val fontScale = LocalDensity.current.fontScale
     val columnCount = when {
         fontScale > 1.35f && screenWidth < 360.dp -> 2
         fontScale > 1.35f -> 3
@@ -1680,14 +1672,9 @@ private fun AllServicesFourColumnGridSection(
     val gridSpacing = if (isUltraNarrow) 6.dp else 8.dp
     val iconBadgeSize = if (isUltraNarrow) 36.dp else 42.dp
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("all_services_grid_section"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    item(key = "all_services_four_column_grid") {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("all_services_grid_section"),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1755,53 +1742,50 @@ private fun AllServicesFourColumnGridSection(
                 )
             }
         }
+    }
 
-        val rows = categories.chunked(columnCount)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("service_categories_grid"),
-            verticalArrangement = Arrangement.spacedBy(gridSpacing)
+    itemsIndexed(
+        items = categories.chunked(columnCount),
+        key = { _, row -> "category_grid_row_${row.first().id}" },
+        contentType = { _, _ -> "category_grid_row" }
+    ) { rowIndex, rowItems ->
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .then(if (rowIndex == 0) Modifier.testTag("service_categories_grid") else Modifier),
+            horizontalArrangement = Arrangement.spacedBy(gridSpacing)
         ) {
-            rows.forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(gridSpacing)
+            rowItems.forEach { catSpec ->
+                val isSelected = selectedShortcutId == catSpec.id ||
+                    (selectedShortcutId == null && selectedCategoryKey.equals(catSpec.id, ignoreCase = true))
+                Surface(
+                    onClick = { onSelectShortcut(catSpec) },
+                    modifier = Modifier.weight(1f).testTag("cat_grid_${catSpec.id}")
+                        .semantics { selected = isSelected },
+                    shape = RoundedCornerShape(12.dp),
+                    color = CharcoalSurface,
+                    border = BorderStroke(1.dp, if (isSelected) ElectricCyan else CharcoalCardBorder)
                 ) {
-                    rowItems.forEach { catSpec ->
-                        val isSelected = selectedShortcutId == catSpec.id ||
-                            (selectedShortcutId == null && selectedCategoryKey.equals(catSpec.id, ignoreCase = true))
-                        Surface(
-                            onClick = { onSelectShortcut(catSpec) },
-                            modifier = Modifier.weight(1f).testTag("cat_grid_${catSpec.id}")
-                                .semantics { selected = isSelected },
-                            shape = RoundedCornerShape(12.dp),
-                            color = CharcoalSurface,
-                            border = BorderStroke(1.dp, if (isSelected) ElectricCyan else CharcoalCardBorder)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Image(
-                                    painterResource(catSpec.drawableResId), contentDescription = null,
-                                    modifier = Modifier.size(iconBadgeSize).clip(RoundedCornerShape(8.dp))
-                                )
-                                Text(
-                                    catSpec.localizedLabel(isHindi),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = CrispWhite,
-                                    minLines = 2,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
-                    repeat(columnCount - rowItems.size) {
-                        Spacer(modifier = Modifier.weight(1f))
+                    Column(
+                        modifier = Modifier.padding(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AsyncImage(
+                            model = catSpec.drawableResId, contentDescription = null,
+                            modifier = Modifier.size(iconBadgeSize).clip(RoundedCornerShape(8.dp))
+                        )
+                        Text(
+                            catSpec.localizedLabel(isHindi),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CrispWhite,
+                            minLines = 2,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
+            }
+            repeat(columnCount - rowItems.size) {
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     }

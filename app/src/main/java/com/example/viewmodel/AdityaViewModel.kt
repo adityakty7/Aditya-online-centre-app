@@ -361,10 +361,7 @@ class AdityaViewModel(
 
     fun selectCategoryByKey(categoryKey: String) {
         _selectedCategoryKey.value = categoryKey
-        val matchedEnum = ServiceCategory.entries.find { it.key == categoryKey }
-        if (matchedEnum != null) {
-            _selectedCategory.value = matchedEnum
-        }
+        _selectedCategory.value = ServiceCategory.fromKey(categoryKey)
     }
 
     fun selectOrderStatusFilter(statusKey: String) {
