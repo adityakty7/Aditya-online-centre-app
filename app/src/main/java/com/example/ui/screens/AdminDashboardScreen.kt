@@ -1,5 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import com.example.ui.theme.CharcoalElevated
+import com.example.ui.theme.CharcoalSurface
+import com.example.ui.theme.ObsidianBlack
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -213,9 +223,6 @@ private val PresetCoverImages: List<Pair<String, String>> = listOf(
     "PDF & Scanning" to "https://images.unsplash.com/photo-1568667256549-094345857637?auto=format&fit=crop&w=800&q=80"
 )
 
-private val ObsidianBg = Color(0xFF070D19)
-private val CharcoalCard = Color(0xFF0F172A)
-private val CharcoalElevated = Color(0xFF1E293B)
 
 /**
  * Reads an image from content URI, validates format and size, and compresses it to a clean
@@ -336,6 +343,8 @@ fun AdminDashboardScreen(
     onSavePaymentSettings: (PaymentSettingsConfig) -> Unit = {},
     onStatusMessage: (String) -> Unit = {}
 ) {
+    var showSections by remember { mutableStateOf(false) }
+    var pendingPaymentsOnly by rememberSaveable { mutableStateOf(false) }
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     var editingServiceDraft by remember(initialEditingService) {
         mutableStateOf(
@@ -394,12 +403,12 @@ fun AdminDashboardScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ObsidianBg)
+                .background(ObsidianBlack)
                 .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, StatusErrorRed),
                 shape = RoundedCornerShape(20.dp)
             ) {
@@ -441,12 +450,12 @@ fun AdminDashboardScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(ObsidianBlack)
             .testTag("admin_dashboard_screen")
     ) {
         // Top Header Bar
         Surface(
-            color = CharcoalCard,
+            color = CharcoalSurface,
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -480,7 +489,7 @@ fun AdminDashboardScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isHindi) "एडमिन कंट्रोल पैनल • आदित्य ऑनलाइन सेंटर" else "Admin Control Panel • Aditya Online Center",
+                                text = if (isHindi) "एडमिन पैनल" else "Admin panel",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
@@ -494,9 +503,9 @@ fun AdminDashboardScreen(
                                 PulsingDotIndicator(color = StatusVerifiedGreen, dotSize = 6.dp)
                                 Text(
                                     text = if (isHindi) {
-                                        "वेबसाइट + एंड्रॉइड लाइव सिंक सक्रिय (${services.count { !it.isArchived }} सेवाएं)"
+                                        "${services.count { !it.isArchived }} सेवाएँ"
                                     } else {
-                                        "Web + Android Live Sync Active (${services.count { !it.isArchived }} services)"
+                                        "${services.count { !it.isArchived }} services"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ElectricCyan,
@@ -535,7 +544,7 @@ fun AdminDashboardScreen(
                         border = BorderStroke(1.dp, NeonOrange),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .height(38.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("admin_header_quick_add_btn")
                     ) {
                         Icon(
@@ -556,49 +565,28 @@ fun AdminDashboardScreen(
                     }
                 }
 
-                // Scrollable Obsidian & Neon Orange Navigation Tabs
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AdminDashboardTab.entries.forEach { tab ->
-                        val selected = activeTab == tab
-                        Surface(
-                            onClick = { activeTab = tab },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) NeonOrange.copy(alpha = 0.20f) else CharcoalElevated,
-                            border = BorderStroke(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) NeonOrange else Color.White.copy(alpha = 0.12f)
-                            ),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .bounceClick(scaleDown = 0.95f)
-                                .testTag("admin_tab_${tab.key}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = null,
-                                    tint = if (selected) NeonOrange else Color.White.copy(alpha = 0.75f),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = if (isHindi) tab.labelHi else tab.labelEn,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.80f),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    OutlinedButton(
+                        onClick = { showSections = true },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_sections_menu")
+                    ) {
+                        Icon(activeTab.icon, null, tint = ElectricCyan)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (isHindi) activeTab.labelHi else activeTab.labelEn, modifier = Modifier.weight(1f), color = Color.White)
+                        Icon(Icons.Default.ArrowDropDown, if (isHindi) "सेक्शन चुनें" else "Choose section", tint = ElectricCyan)
+                    }
+                    DropdownMenu(expanded = showSections, onDismissRequest = { showSections = false }) {
+                        AdminDashboardTab.entries.forEach { tab ->
+                            DropdownMenuItem(
+                                text = { Text(if (isHindi) tab.labelHi else tab.labelEn) },
+                                leadingIcon = { Icon(tab.icon, null) },
+                                onClick = {
+                                    showSections = false
+                                    pendingPaymentsOnly = false
+                                    activeTab = tab
+                                },
+                                modifier = Modifier.testTag("admin_tab_${tab.key}")
+                            )
                         }
                     }
                 }
@@ -613,6 +601,11 @@ fun AdminDashboardScreen(
                         services = services,
                         categories = effectiveCategories,
                         orders = orders,
+                        pendingPaymentCount = payments.count { it.parsedStatus == PaymentStatusType.PENDING_VERIFICATION },
+                        onReviewPayments = {
+                            pendingPaymentsOnly = true
+                            activeTab = AdminDashboardTab.PAYMENTS
+                        },
                         isHindi = isHindi,
                         onNavigateTab = { tab -> activeTab = tab },
                         onStartAddNewService = {
@@ -743,6 +736,7 @@ fun AdminDashboardScreen(
                 AdminDashboardTab.PAYMENTS -> {
                     AdminPaymentManagementTab(
                         payments = payments,
+                        initialStatusFilter = if (pendingPaymentsOnly) "pending_verification" else "all",
                         paymentSettings = paymentSettings,
                         isHindi = isHindi,
                         onVerifyOrUpdatePayment = onVerifyOrUpdatePayment,
@@ -763,6 +757,8 @@ private fun AdminOverviewTab(
     services: List<ServiceItem>,
     categories: List<ServiceCategoryItem>,
     orders: List<ServiceOrder>,
+    pendingPaymentCount: Int,
+    onReviewPayments: () -> Unit,
     isHindi: Boolean,
     onNavigateTab: (AdminDashboardTab) -> Unit,
     onStartAddNewService: () -> Unit,
@@ -780,11 +776,18 @@ private fun AdminOverviewTab(
     val totalServicesCount = nonArchived.size
     val activeServicesCount = nonArchived.count { it.active }
     val featuredServicesCount = nonArchived.count { it.isFeatured && it.active }
-    val pendingOrdersCount = orders.count {
-        it.status == "pending" || it.status == "processing" || it.paymentStatus == "pending_verification"
+    val pendingOrders = remember(orders) {
+        orders.filter { OrderStatusType.fromKey(it.status) in listOf(
+            OrderStatusType.ORDER_RECEIVED, OrderStatusType.ACCEPTED, OrderStatusType.PROCESSING
+        ) }
     }
+    var onlyPending by rememberSaveable { mutableStateOf(false) }
+    val visibleOrders = if (onlyPending) pendingOrders else orders.take(10)
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("admin_overview_list"),
@@ -799,6 +802,23 @@ private fun AdminOverviewTab(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
+                )
+                AdminMetricSummaryCard(
+                    title = if (isHindi) "भुगतान जाँचें" else "Payments to verify",
+                    value = pendingPaymentCount.toString(),
+                    subtitle = if (isHindi) "UTR देखें" else "Review submitted UTRs",
+                    icon = Icons.Default.ReceiptLong, accentColor = ElectricCyan,
+                    modifier = Modifier.fillMaxWidth(), onClick = onReviewPayments
+                )
+                AdminMetricSummaryCard(
+                    title = if (isHindi) "लंबित ऑर्डर" else "Pending orders",
+                    value = pendingOrders.size.toString(),
+                    subtitle = if (isHindi) "ऑर्डर देखें" else "Open order queue",
+                    icon = Icons.Default.History, accentColor = StatusPendingAmber,
+                    modifier = Modifier.fillMaxWidth(), onClick = {
+                        onlyPending = true
+                        scope.launch { listState.scrollToItem(2) }
+                    }
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -836,15 +856,6 @@ private fun AdminOverviewTab(
                         modifier = Modifier.weight(1f),
                         onClick = { onNavigateTab(AdminDashboardTab.DISPLAY_ORDER) }
                     )
-                    AdminMetricSummaryCard(
-                        title = if (isHindi) "लंबित ऑर्डर" else "Pending Orders",
-                        value = pendingOrdersCount.toString(),
-                        subtitle = if (isHindi) "कुल ${orders.size} ऑर्डर" else "Total ${orders.size} orders",
-                        accentColor = StatusPendingAmber,
-                        icon = Icons.Default.ReceiptLong,
-                        modifier = Modifier.weight(1f),
-                        onClick = {}
-                    )
                 }
             }
         }
@@ -852,7 +863,7 @@ private fun AdminOverviewTab(
         // 2. Quick Actions Panel
         item(key = "quick_actions_card") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, NeonOrange.copy(alpha = 0.45f)),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -984,23 +995,20 @@ private fun AdminOverviewTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isHindi) "हाल के ग्राहक ऑर्डर और भुगतान सत्यापन" else "Recent Orders & Payment Verification",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    if (onlyPending) { if (isHindi) "लंबित ऑर्डर" else "Pending orders" }
+                    else { if (isHindi) "हाल के ऑर्डर" else "Recent orders" },
+                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Color.White
                 )
-                Text(
-                    text = "${orders.size} total",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ElectricCyan
-                )
+                if (onlyPending) {
+                    TextButton(onClick = { onlyPending = false }) { Text(if (isHindi) "हाल के देखें" else "Show recent") }
+                }
             }
         }
 
-        if (orders.isEmpty()) {
+        if (visibleOrders.isEmpty()) {
             item(key = "no_orders_card") {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                    colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1011,7 +1019,9 @@ private fun AdminOverviewTab(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = if (isHindi) "अभी कोई ग्राहक ऑर्डर नहीं है" else "No customer orders recorded yet",
+                            text = if (onlyPending) {
+                                if (isHindi) "कोई लंबित ऑर्डर नहीं है" else "No pending orders"
+                            } else if (isHindi) "अभी कोई ग्राहक ऑर्डर नहीं है" else "No customer orders recorded yet",
                             style = MaterialTheme.typography.bodyLarge,
                             color = Color.White.copy(alpha = 0.75f)
                         )
@@ -1019,9 +1029,9 @@ private fun AdminOverviewTab(
                 }
             }
         } else {
-            itemsIndexed(orders.take(10), key = { _, ord -> "admin_ord_${ord.id}" }) { _, order ->
+            itemsIndexed(visibleOrders, key = { _, ord -> "admin_ord_${ord.id}" }) { _, order ->
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                    colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
@@ -1135,7 +1145,7 @@ private fun AdminMetricSummaryCard(
 ) {
     Card(
         modifier = modifier.clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+        colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
         shape = RoundedCornerShape(16.dp)
     ) {
@@ -1231,7 +1241,7 @@ private fun AdminManageServicesTab(
     ) {
         item(key = "search_and_filters") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -1345,7 +1355,7 @@ private fun AdminManageServicesTab(
         if (filteredServices.isEmpty()) {
             item(key = "empty_services_notice") {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                    colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1371,7 +1381,7 @@ private fun AdminManageServicesTab(
                     ?.localizedLabel(isHindi) ?: svc.category
 
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                    colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                     border = BorderStroke(
                         width = 1.dp,
                         color = when {
@@ -1616,7 +1626,7 @@ private fun AdminManageServicesTab(
         val target = servicePendingArchive!!
         AlertDialog(
             onDismissRequest = { servicePendingArchive = null },
-            containerColor = CharcoalCard,
+            containerColor = CharcoalSurface,
             title = {
                 Text(
                     text = if (isHindi) "सेवा आर्काइव / हटाएं?" else "Archive / Soft-Delete Service?",
@@ -1659,7 +1669,7 @@ private fun AdminManageServicesTab(
         val target = servicePendingPermanentDelete!!
         AlertDialog(
             onDismissRequest = { servicePendingPermanentDelete = null },
-            containerColor = CharcoalCard,
+            containerColor = CharcoalSurface,
             title = {
                 Text(
                     text = if (isHindi) "स्थायी रूप से हटाने की चेतावनी!" else "Permanent Deletion Warning!",
@@ -1823,7 +1833,7 @@ private fun AdminAdvancedAddEditServiceTab(
         // Section 1: Basic Information & Category Management
         item(key = "basic_service_info") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, NeonOrange.copy(alpha = 0.45f)),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -2159,7 +2169,7 @@ private fun AdminAdvancedAddEditServiceTab(
         // Section 1B: Promotional Badge & Feature Chips Configuration
         item(key = "promo_badge_and_feature_chips") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -2256,7 +2266,7 @@ private fun AdminAdvancedAddEditServiceTab(
         // Section 2: Built-in Searchable Icon Picker & Device Cover Image Upload
         item(key = "icon_and_cover_upload") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -2443,7 +2453,7 @@ private fun AdminAdvancedAddEditServiceTab(
         // Section 3: Reusable 25-Item Document Library Selector
         item(key = "document_library_selector") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, StatusVerifiedGreen.copy(alpha = 0.45f)),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -2724,7 +2734,7 @@ private fun AdminAdvancedAddEditServiceTab(
                     // Final Document Checklist Preview before publishing
                     HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
                     Surface(
-                        color = ObsidianBg,
+                        color = ObsidianBlack,
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.5f)),
                         modifier = Modifier
@@ -2921,7 +2931,7 @@ private fun AdminDisplayOrderTab(
     ) {
         item(key = "order_header_and_publish") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, NeonOrange.copy(alpha = 0.55f)),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -2992,7 +3002,7 @@ private fun AdminDisplayOrderTab(
         // Live Home Screen Featured Ordering Preview
         item(key = "featured_ordering_preview") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -3047,7 +3057,7 @@ private fun AdminDisplayOrderTab(
         itemsIndexed(displayedItems, key = { _, item -> "order_item_${item.id}" }) { _, svc ->
             val globalIndex = orderedList.indexOfFirst { it.id == svc.id }
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(
                     1.dp,
                     if (svc.isFeatured) NeonOrange.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.12f)
@@ -3246,7 +3256,7 @@ private fun AdminCategoryManagerTab(
     ) {
         item(key = "add_edit_category_card") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, NeonOrange.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -3394,7 +3404,7 @@ private fun AdminCategoryManagerTab(
             val (iconVec, iconAccent) = resolveAdminServiceIcon(cat.iconKey, cat.key)
 
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -3502,7 +3512,7 @@ private fun AdminCategoryManagerTab(
 
         AlertDialog(
             onDismissRequest = { categoryPendingDeletion = null },
-            containerColor = CharcoalCard,
+            containerColor = CharcoalSurface,
             title = {
                 Text(
                     text = if (isHindi) "श्रेणी हटाएं और सेवाएं स्थानांतरित करें" else "Delete Category '${targetCat.labelEn}'?",
@@ -3631,7 +3641,7 @@ private fun AdminContactAndSocialManagerTab(
         // 1. Business Contact Information Form
         item(key = "business_contact_info_card") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, WhatsAppBrandGreen.copy(alpha = 0.55f)),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -3738,7 +3748,7 @@ private fun AdminContactAndSocialManagerTab(
         // 2. Social Media Profiles Manager
         item(key = "social_media_manager_card") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalCard),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                 border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()

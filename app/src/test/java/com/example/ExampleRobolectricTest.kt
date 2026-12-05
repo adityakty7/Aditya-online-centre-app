@@ -1,5 +1,6 @@
 package com.example
 
+import androidx.compose.ui.test.assertTextContains
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -88,8 +89,8 @@ class ExampleRobolectricTest {
 
         // Verify the four popular service links
         composeTestRule.onNodeWithTag("quick_access_services_row").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("quick_access_aadhaar").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("quick_access_pan").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("quick_access_aadhaar_services").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("quick_access_pan_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_access_voter_id").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_access_passport").assertIsDisplayed()
 
@@ -101,10 +102,10 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("all_services_grid_section").assertIsDisplayed()
         composeTestRule.onNodeWithTag("view_all_services_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("service_categories_grid").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("cat_grid_aadhaar_services").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("cat_grid_pan_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("cat_grid_voter_id").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("cat_grid_passport").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("cat_grid_aadhaar_services").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("cat_grid_pan_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("cat_grid_voter_id").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("cat_grid_passport").assertDoesNotExist()
 
         // Verify Special Support Card below All Services grid
         composeTestRule.onNodeWithTag("home_catalogue_list")
@@ -168,10 +169,10 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("home_catalogue_list")
             .performScrollToNode(hasTestTag("service_categories_grid"))
         val expectedGridTags = listOf(
-            "cat_grid_aadhaar_services",
-            "cat_grid_pan_card",
-            "cat_grid_voter_id",
-            "cat_grid_passport",
+            "quick_access_aadhaar_services",
+            "quick_access_pan_card",
+            "quick_access_voter_id",
+            "quick_access_passport",
             "cat_grid_gov_schemes",
             "cat_grid_railway_ticket",
             "cat_grid_flight_ticket",
@@ -192,8 +193,8 @@ class ExampleRobolectricTest {
 
         // Click PAN Card category and verify real PAN service filtering
         composeTestRule.onNodeWithTag("home_catalogue_list")
-            .performScrollToNode(hasTestTag("cat_grid_pan_card"))
-        composeTestRule.onNodeWithTag("cat_grid_pan_card").performClick()
+            .performScrollToNode(hasTestTag("quick_access_pan_card"))
+        composeTestRule.onNodeWithTag("quick_access_pan_card").performClick()
         composeTestRule.onNodeWithTag("home_catalogue_list")
             .performScrollToNode(hasTestTag("active_shortcut_filter_banner"))
         composeTestRule.onNodeWithTag("active_shortcut_filter_banner").assertIsDisplayed()
@@ -286,6 +287,7 @@ class ExampleRobolectricTest {
 
         // 1. Overview Tab is displayed
         composeTestRule.onNodeWithTag("admin_dashboard_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("admin_overview_list").performScrollToNode(hasTestTag("overview_add_service_btn"))
         composeTestRule.onNodeWithTag("overview_add_service_btn").performClick()
 
         // 2. Advanced Add Service Tab with 25-item Document Library
@@ -332,12 +334,14 @@ class ExampleRobolectricTest {
         assertEquals(true, archivedPair?.second)
 
         // 4. Switch to Display Order Tab and publish service order
+        composeTestRule.onNodeWithTag("admin_sections_menu").performClick()
         composeTestRule.onNodeWithTag("admin_tab_display_order").performClick()
         composeTestRule.onNodeWithTag("admin_publish_order_btn").performClick()
         assertNotNull(reorderedList)
         assertEquals(DefaultCatalogueSeed.services.size, reorderedList?.size)
 
         // 5. Switch to Categories Tab and create a new category
+        composeTestRule.onNodeWithTag("admin_sections_menu").performClick()
         composeTestRule.onNodeWithTag("admin_tab_categories").performClick()
         composeTestRule.onNodeWithTag("cat_manager_name_en_input").performTextInput("Rail & Travel Booking")
         composeTestRule.onNodeWithTag("cat_manager_save_btn").performClick()
@@ -345,6 +349,7 @@ class ExampleRobolectricTest {
         assertEquals("rail_travel_booking", savedCategory?.key)
 
         // 6. Switch to Contact & Social Tab and publish updated WhatsApp & business settings
+        composeTestRule.onNodeWithTag("admin_sections_menu").performClick()
         composeTestRule.onNodeWithTag("admin_tab_contact_social")
             .performScrollTo()
             .performClick()
@@ -391,7 +396,7 @@ class ExampleRobolectricTest {
         }
 
         composeTestRule.onNodeWithTag("order_card_ord_test_1").assertIsDisplayed()
-        composeTestRule.onNodeWithText("2. In Progress").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("order_card_ord_test_1").assertTextContains("Processing")
         composeTestRule.onNodeWithTag("order_card_ord_test_1").performClick()
         assertEquals("AOC-2026-9001", clickedOrder?.orderNumber)
     }
@@ -803,6 +808,11 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("inbox_open_deeplink_${firstNotif.id}").performClick()
         assertEquals(firstNotif.id, openedTargetCampaign?.id)
         assertEquals("service:svc_bihar_scholarship", openedTargetCampaign?.deepLinkRoute)
+
+        composeTestRule.onNodeWithText("Order updates").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("No order updates yet").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Unread (${seedCampaigns.size})").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("inbox_notification_card_${firstNotif.id}").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("inbox_mark_all_read_button").performClick()
         assertTrue(markedAllRead)
@@ -1316,7 +1326,14 @@ class ExampleRobolectricTest {
             .performScrollToNode(hasTestTag("payment_screen7_order_status_badge"))
         composeTestRule.onNodeWithTag("payment_screen7_order_status_badge").assertIsDisplayed()
 
+        // Opening receipt options before verification must retain the pending state.
+        composeTestRule.onNodeWithTag("payment_phase_2").performClick()
+        composeTestRule.onNodeWithTag("payment_step_chip_10").performClick()
+        composeTestRule.onNodeWithText("Pending Verification ·", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("PAID", ignoreCase = true).assertDoesNotExist()
+
         // The paid screen stays unavailable until an authorized server update arrives.
+        composeTestRule.onNodeWithTag("payment_phase_2").performClick()
         composeTestRule.onNodeWithTag("payment_step_chip_6").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("payment_screen_6_payment_success").assertDoesNotExist()
@@ -1331,6 +1348,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("payment_screen_6_payment_success").assertIsDisplayed()
 
         // Navigate to Screen 8: Digital Receipt
+        composeTestRule.onNodeWithTag("payment_phase_2").performClick()
         composeTestRule.onNodeWithTag("payment_step_chip_8")
             .performScrollTo()
             .performClick()
@@ -1342,6 +1360,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("payment_screen8_download_pdf_button").performClick()
 
         // Navigate to Screen 9: Order Tracking
+        composeTestRule.onNodeWithTag("payment_phase_2").performClick()
         composeTestRule.onNodeWithTag("payment_step_chip_9")
             .performScrollTo()
             .performClick()
@@ -1349,6 +1368,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("payment_screen_9_order_tracking").assertIsDisplayed()
 
         // Navigate to Screen 10: Receipt Options
+        composeTestRule.onNodeWithTag("payment_phase_2").performClick()
         composeTestRule.onNodeWithTag("payment_step_chip_10")
             .performScrollTo()
             .performClick()
@@ -1445,10 +1465,10 @@ class ExampleRobolectricTest {
         }
 
         val twelveCategories = listOf(
-            "cat_grid_aadhaar_services" to "Aadhaar Services",
-            "cat_grid_pan_card" to "PAN Card",
-            "cat_grid_voter_id" to "Voter ID",
-            "cat_grid_passport" to "Passport",
+            "quick_access_aadhaar_services" to "Aadhaar Services",
+            "quick_access_pan_card" to "PAN Card",
+            "quick_access_voter_id" to "Voter ID",
+            "quick_access_passport" to "Passport",
             "cat_grid_gov_schemes" to "Government Schemes",
             "cat_grid_railway_ticket" to "Railway Ticket",
             "cat_grid_flight_ticket" to "Flight Ticket",
@@ -1492,8 +1512,8 @@ class ExampleRobolectricTest {
 
         // Verify PAN Card category shows PAN service and allows opening service details
         composeTestRule.onNodeWithTag("home_catalogue_list")
-            .performScrollToNode(hasTestTag("cat_grid_pan_card"))
-        composeTestRule.onNodeWithTag("cat_grid_pan_card").performClick()
+            .performScrollToNode(hasTestTag("quick_access_pan_card"))
+        composeTestRule.onNodeWithTag("quick_access_pan_card").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("home_catalogue_list")
             .performScrollToNode(hasTestTag("service_card_svc_pan_assistance"))

@@ -243,84 +243,12 @@ fun ServiceDetailScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(176.dp)
+                            .height(108.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color(0xFF111B2C))
                     ) {
                         ServiceCoverImagePreview(service, Modifier.fillMaxSize(), artworkScale = ContentScale.Fit)
 
-                        // Subtle Bottom Vignette Overlay on Hero Image
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            Color.Transparent,
-                                            Color(0x99040814)
-                                        )
-                                    )
-                                )
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                color = ElectricBlueBright.copy(alpha = 0.28f),
-                                shape = RoundedCornerShape(50),
-                                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f))
-                            ) {
-                                Text(
-                                    text = categoryEnum.label(isHindi),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                )
-                            }
-
-                            Surface(
-                                color = if (service.active) StatusVerifiedGreen.copy(alpha = 0.22f)
-                                else StatusErrorRed.copy(alpha = 0.22f),
-                                shape = RoundedCornerShape(50),
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    color = if (service.active) StatusVerifiedGreen.copy(alpha = 0.65f)
-                                    else StatusErrorRed.copy(alpha = 0.65f)
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    if (service.active) {
-                                        PulsingDotIndicator(color = StatusVerifiedGreen, dotSize = 6.dp)
-                                    }
-                                    Text(
-                                        text = if (service.active) {
-                                            if (isHindi) "उपलब्ध" else "Active"
-                                        } else {
-                                            if (isHindi) "बंद है" else "Inactive"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (service.active) StatusVerifiedGreen else StatusErrorRed,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
                     }
 
                     Text(
@@ -330,93 +258,51 @@ fun ServiceDetailScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
 
+                    HorizontalDivider(color = ElectricBlueBright.copy(alpha = 0.28f))
+
+                    Text(
+                        text = "₹${service.price}",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = listOf(
+                            service.turnaroundTime,
+                            if (isHindi) "${service.requiredDocumentsCount()} ज़रूरी दस्तावेज़"
+                            else "${service.requiredDocumentsCount()} required documents"
+                        ).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    FuturisticGradientButton(
+                        onClick = { onStartOrder(service) },
+                        enabled = service.active,
+                        cornerRadius = 14.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("proceed_to_order_form_button")
+                    ) {
+                        Text(
+                            text = if (service.active) {
+                                if (isHindi) "आवेदन फॉर्म भरें (₹${service.price})" else "Apply now (₹${service.price})"
+                            } else {
+                                if (isHindi) "यह सेवा अभी बंद है" else "Currently Inactive"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+
                     Text(
                         text = service.localizedDescription(isHindi),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    HorizontalDivider(color = ElectricBlueBright.copy(alpha = 0.28f))
-
-                    // Transparent Pricing, Processing Time & Required Document Count Summary
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = if (isHindi) "आधिकारिक सेवा शुल्क" else "Transparent Service Fee",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "₹${service.price}",
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = ElectricCyan,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Surface(
-                                color = CharcoalElevated,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.4f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Schedule,
-                                        contentDescription = null,
-                                        tint = ElectricCyan,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = service.turnaroundTime,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                color = LuminousPurple.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(50),
-                                border = BorderStroke(1.dp, LuminousPurple.copy(alpha = 0.45f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Description,
-                                        contentDescription = null,
-                                        tint = LuminousPurple,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = if (isHindi) "${service.requirements.size} आवश्यक दस्तावेज़" else "${service.requirements.size} Docs Required",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -563,30 +449,6 @@ fun ServiceDetailScreen(
         // Prominent Bottom Action Buttons (Apply Now + WhatsApp Order)
         StaggeredEntranceItem(index = 3) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                FuturisticGradientButton(
-                    onClick = { onStartOrder(service) },
-                    enabled = service.active,
-                    cornerRadius = 50.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("proceed_to_order_form_button")
-                ) {
-                    Text(
-                        text = if (service.active) {
-                            if (isHindi) "आवेदन फॉर्म भरें (₹${service.price})" else "Proceed to Application (₹${service.price})"
-                        } else {
-                            if (isHindi) "यह सेवा अभी बंद है" else "Currently Inactive"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
                 OutlinedButton(
                     onClick = { onStartOnlinePaymentFlow(service) },
                     enabled = service.active,
@@ -724,6 +586,8 @@ fun OrderApplicationScreen(
     var showLockerInOrder by remember { mutableStateOf(false) }
 
     var upiReference by remember { mutableStateOf("") }
+    var attemptedSubmit by remember { mutableStateOf(false) }
+    var attemptedContact by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     val step1Ready = applicantName.trim().length >= 2 && applicantPhone.trim().length == 10
@@ -831,7 +695,7 @@ fun OrderApplicationScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isHindi) "आवेदन प्रगति (Application Progress)" else "Application Progress",
+                            text = if (isHindi) "आवेदन प्रगति" else "Application Progress",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -897,7 +761,12 @@ fun OrderApplicationScreen(
 
                     OutlinedTextField(
                         value = applicantName,
-                        onValueChange = { applicantName = it },
+                        isError = (attemptedSubmit || attemptedContact) && applicantName.trim().length < 2,
+                        supportingText = if ((attemptedSubmit || attemptedContact) && applicantName.trim().length < 2) { { Text(if (isHindi) "पूरा नाम लिखें" else "Enter your full name") } } else null,
+                        onValueChange = {
+                            applicantName = it
+                            validationError = null
+                        },
                         label = { Text(if (isHindi) "आवेदक का पूरा नाम *" else "Applicant Full Name *") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
@@ -908,8 +777,11 @@ fun OrderApplicationScreen(
 
                     OutlinedTextField(
                         value = applicantPhone,
+                        isError = (attemptedSubmit || attemptedContact) && applicantPhone.length != 10,
+                        supportingText = if ((attemptedSubmit || attemptedContact) && applicantPhone.length != 10) { { Text(if (isHindi) "10 अंक लिखें" else "Enter a 10-digit number") } } else null,
                         onValueChange = { input ->
                             applicantPhone = input.filter { it.isDigit() }.take(10)
+                            validationError = null
                         },
                         label = { Text(if (isHindi) "10-अंकीय मोबाइल/व्हाट्सएप नंबर *" else "10-Digit Mobile / WhatsApp Number *") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -966,7 +838,12 @@ fun OrderApplicationScreen(
 
                     OutlinedTextField(
                         value = primaryDynamicField,
-                        onValueChange = { primaryDynamicField = it },
+                        isError = attemptedSubmit && primaryDynamicField.trim().length < 3,
+                        supportingText = if (attemptedSubmit && primaryDynamicField.trim().length < 3) { { Text(if (isHindi) "कम से कम 3 अक्षर लिखें" else "Enter at least 3 characters") } } else null,
+                        onValueChange = {
+                            primaryDynamicField = it
+                            validationError = null
+                        },
                         label = { Text("$primaryFieldLabel *") },
                         minLines = 2,
                         maxLines = 4,
@@ -1480,7 +1357,7 @@ fun OrderApplicationScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = if (isHindi) "आवेदन सारांश समीक्षा (Review Before Submit)" else "Review Summary Before Submitting",
+                        text = if (isHindi) "आवेदन की समीक्षा" else "Review Summary Before Submitting",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = ElectricCyan
@@ -1525,6 +1402,7 @@ fun OrderApplicationScreen(
 
         FuturisticGradientButton(
             onClick = {
+                attemptedSubmit = true
                 validationError = null
                 if (applicantName.trim().length < 2) {
                     validationError = if (isHindi) "कृपया आवेदक का पूरा नाम लिखें।" else "Please enter applicant full name."
@@ -1602,6 +1480,7 @@ fun OrderApplicationScreen(
         // Order through WhatsApp with Applicant Details Button
         Button(
             onClick = {
+                attemptedContact = true
                 validationError = null
                 if (applicantName.trim().length < 2) {
                     validationError = if (isHindi) "कृपया आवेदक का पूरा नाम लिखें।" else "Please enter applicant full name."
@@ -1947,7 +1826,7 @@ fun OrderConfirmationScreen(
                         cornerRadius = 50.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .heightIn(min = 50.dp)
                             .testTag("track_confirmed_order_button")
                     ) {
                         Icon(

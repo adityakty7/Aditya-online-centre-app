@@ -1,5 +1,26 @@
 package com.example.ui.screens
 
+import com.example.ui.components.FuturisticGradientButton
+import com.example.ui.theme.ElectricBlue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import com.example.ui.theme.FuturisticCardBorderBrush
+import com.example.ui.theme.BlueToPurpleGradientBrush
+import com.example.ui.theme.CharcoalCardBorder
+import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.CrispWhite
+import com.example.ui.theme.StatusErrorRed
+import com.example.ui.theme.StatusPendingAmber
+import com.example.ui.theme.StatusVerifiedGreen
+import com.example.ui.theme.VividViolet
+import com.example.ui.theme.LuminousPurple
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.ElectricBlueBright
+import com.example.ui.theme.CharcoalElevated
+import com.example.ui.theme.CharcoalSurface
+import com.example.ui.theme.ObsidianBlack
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -123,31 +144,8 @@ import java.util.Locale
 // PALETTE & THEME CONSTANTS (Matching Reference Image 10-Screen Neon Glass UI)
 // ============================================================================
 
-private val PayBgDeep = Color(0xFF050916)
-private val PayBgCard = Color(0xFF0C152D)
-private val PayBgCardElevated = Color(0xFF121F40)
-private val PayNeonBlue = Color(0xFF38BDF8)
-private val PayNeonCyan = Color(0xFF22D3EE)
-private val PayNeonPurple = Color(0xFFA855F7)
-private val PayNeonIndigo = Color(0xFF6366F1)
-private val PayNeonGreen = Color(0xFF22C55E)
-private val PayNeonAmber = Color(0xFFF59E0B)
-private val PayNeonCoral = Color(0xFFF43F5E)
-private val PayTextWhite = Color(0xFFF8FAFC)
-private val PayTextMuted = Color(0xFF94A3B8)
-private val PayBorderSubtle = Color(0xFF1E325C)
 
-private val PayPrimaryGradient = Brush.horizontalGradient(
-    colors = listOf(Color(0xFF0EA5E9), Color(0xFF6366F1), Color(0xFFA855F7))
-)
 
-private val PayCardBorderBrush = Brush.linearGradient(
-    colors = listOf(
-        Color(0xFF38BDF8).copy(alpha = 0.65f),
-        Color(0xFF6366F1).copy(alpha = 0.45f),
-        Color(0xFFA855F7).copy(alpha = 0.65f)
-    )
-)
 
 /**
  * Enumerates all 10 screens of the Online Payment & Digital Receipt System
@@ -332,7 +330,7 @@ fun OnlinePaymentAndReceiptFlowScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF040814), Color(0xFF09122A), Color(0xFF040711))
+                    colors = listOf(ObsidianBlack, CharcoalSurface)
                 )
             )
             .testTag("online_payment_flow_root")
@@ -344,7 +342,7 @@ fun OnlinePaymentAndReceiptFlowScreen(
                 .align(Alignment.TopCenter)
         ) {
             // Interactive 10-Screen Step Selector Bar (Allows instant navigation & full visibility of all 10 screens)
-            PaymentTenScreenStepperBar(
+            PaymentPhaseNavigation(
                 currentStep = displayStep,
                 isHindi = isHindi,
                 onSelectStep = { currentStep = it }
@@ -626,62 +624,43 @@ fun OnlinePaymentAndReceiptFlowScreen(
 // ============================================================================
 
 @Composable
-private fun PaymentTenScreenStepperBar(
+private fun PaymentPhaseNavigation(
     currentStep: OnlinePaymentScreenStep,
     isHindi: Boolean,
     onSelectStep: (OnlinePaymentScreenStep) -> Unit
 ) {
-    val scrollState = rememberScrollState()
+    var openPhase by remember { mutableStateOf<Int?>(null) }
+    val labels = if (isHindi) listOf("समीक्षा", "भुगतान", "सत्यापन") else listOf("Review", "Pay", "Verify")
+    val ranges = listOf(1..2, 3..4, 5..10)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color(0xFF070D1F))
-            .horizontalScroll(scrollState)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .testTag("payment_10_screen_stepper_bar"),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier = Modifier.fillMaxWidth().background(ObsidianBlack).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        OnlinePaymentScreenStep.entries.forEach { step ->
-            val selected = step == currentStep
-            val completed = step.stepNumber < currentStep.stepNumber
-            val borderColor = when {
-                selected -> PayNeonCyan
-                completed -> PayNeonGreen.copy(alpha = 0.7f)
-                else -> PayBorderSubtle
-            }
-            val bgColor = when {
-                selected -> Color(0xFF132854)
-                completed -> Color(0xFF0D2438)
-                else -> Color(0xFF0B1328)
-            }
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = bgColor,
-                modifier = Modifier
-                    .border(1.dp, borderColor, RoundedCornerShape(50))
-                    .clickable { onSelectStep(step) }
-                    .testTag("payment_step_chip_${step.stepNumber}")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (completed) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = PayNeonGreen,
-                            modifier = Modifier.size(13.dp)
+        ranges.forEachIndexed { index, steps ->
+            Box(Modifier.weight(1f)) {
+                FilterChip(
+                    selected = currentStep.stepNumber in steps,
+                    onClick = { openPhase = index },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("payment_phase_$index"),
+                    label = { Text(labels[index]) }
+                )
+                DropdownMenu(expanded = openPhase == index, onDismissRequest = { openPhase = null }) {
+                    OnlinePaymentScreenStep.entries.filter { it.stepNumber in steps }.forEach { step ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(when (step) {
+                                    OnlinePaymentScreenStep.SCREEN_6_PAYMENT_SUCCESS ->
+                                        if (isHindi) "भुगतान की स्थिति" else "Payment status"
+                                    else -> if (isHindi) step.fullTitleHi else step.fullTitleEn
+                                })
+                            },
+                            onClick = {
+                                openPhase = null
+                                onSelectStep(step)
+                            },
+                            modifier = Modifier.testTag("payment_step_chip_${step.stepNumber}")
                         )
                     }
-                    Text(
-                        text = if (isHindi) step.shortTitleHi else step.shortTitleEn,
-                        color = if (selected) PayTextWhite else PayTextMuted,
-                        fontSize = 11.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                    )
                 }
             }
         }
@@ -726,14 +705,14 @@ fun PaymentScreen1ServiceDetails(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(PayBgCard)
-                            .border(1.dp, PayBorderSubtle, CircleShape)
+                            .background(CharcoalSurface)
+                            .border(1.dp, CharcoalCardBorder, CircleShape)
                             .testTag("payment_screen1_back_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = PayTextWhite
+                            tint = CrispWhite
                         )
                     }
 
@@ -760,13 +739,13 @@ fun PaymentScreen1ServiceDetails(
                     Column {
                         Text(
                             text = "Aditya Online Center",
-                            color = PayTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
                         Text(
                             text = if (isHindi) "आपका डिजिटल सेवा साथी" else "Your Digital Service Partner",
-                            color = PayTextMuted,
+                            color = MutedSlate,
                             fontSize = 11.sp
                         )
                     }
@@ -777,14 +756,14 @@ fun PaymentScreen1ServiceDetails(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(PayBgCard)
-                        .border(1.dp, PayBorderSubtle, CircleShape)
+                        .background(CharcoalSurface)
+                        .border(1.dp, CharcoalCardBorder, CircleShape)
                         .testTag("payment_screen1_favorite_button")
                 ) {
                     Icon(
                         imageVector = if (isBookmarked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                         contentDescription = "Bookmark Service",
-                        tint = if (isBookmarked) PayNeonCoral else PayTextWhite
+                        tint = if (isBookmarked) StatusErrorRed else CrispWhite
                     )
                 }
             }
@@ -811,7 +790,7 @@ fun PaymentScreen1ServiceDetails(
                     ) {
                         Text(
                             text = if (isHindi && service.titleHi.isNotBlank()) service.titleHi else service.title,
-                            color = PayTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 18.sp
                         )
@@ -823,7 +802,7 @@ fun PaymentScreen1ServiceDetails(
                                     "Apply for ${service.title} with expert verification & portal support."
                                 }
                             },
-                            color = PayTextMuted,
+                            color = MutedSlate,
                             fontSize = 12.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -834,7 +813,7 @@ fun PaymentScreen1ServiceDetails(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
-                                color = PayNeonCoral.copy(alpha = 0.9f),
+                                color = StatusErrorRed.copy(alpha = 0.9f),
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
@@ -908,12 +887,12 @@ fun PaymentScreen1ServiceDetails(
                     ) {
                         Text(
                             text = if (isHindi) "सेवा शुल्क (Service Charge)" else "Service Charge",
-                            color = PayTextMuted,
+                            color = MutedSlate,
                             fontSize = 14.sp
                         )
                         Text(
                             text = "₹${breakdown.serviceCharge}",
-                            color = PayTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
@@ -926,18 +905,18 @@ fun PaymentScreen1ServiceDetails(
                     ) {
                         Text(
                             text = if (isHindi) "सरकारी शुल्क (लगभग)" else "Government Fee (Approx)",
-                            color = PayTextMuted,
+                            color = MutedSlate,
                             fontSize = 14.sp
                         )
                         Text(
                             text = breakdown.governmentFeeRangeLabel,
-                            color = PayTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
                         )
                     }
 
-                    HorizontalDivider(color = PayBorderSubtle)
+                    HorizontalDivider(color = CharcoalCardBorder)
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -946,13 +925,13 @@ fun PaymentScreen1ServiceDetails(
                     ) {
                         Text(
                             text = if (isHindi) "कुल राशि (Total Amount)" else "Total Amount",
-                            color = PayTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
                         Text(
                             text = "₹${breakdown.finalPayableAmount}",
-                            color = PayNeonGreen,
+                            color = StatusVerifiedGreen,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 20.sp,
                             modifier = Modifier.testTag("payment_screen1_total_amount")
@@ -969,7 +948,7 @@ fun PaymentScreen1ServiceDetails(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, PayNeonBlue.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .border(1.dp, ElectricBlueBright.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -979,7 +958,7 @@ fun PaymentScreen1ServiceDetails(
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = null,
-                        tint = PayNeonCyan,
+                        tint = ElectricCyan,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
@@ -988,7 +967,7 @@ fun PaymentScreen1ServiceDetails(
                         } else {
                             paymentSettings.defaultGovernmentFeeNoteEn
                         },
-                        color = PayTextWhite.copy(alpha = 0.9f),
+                        color = CrispWhite.copy(alpha = 0.9f),
                         fontSize = 12.sp
                     )
                 }
@@ -1011,7 +990,7 @@ fun PaymentScreen1ServiceDetails(
                     ) {
                         Text(
                             text = if (isHindi) "आवश्यक दस्तावेज़ और समय" else "Required Documents & Turnaround",
-                            color = PayNeonCyan,
+                            color = ElectricCyan,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )
@@ -1022,12 +1001,12 @@ fun PaymentScreen1ServiceDetails(
                             Icon(
                                 imageVector = Icons.Default.Schedule,
                                 contentDescription = null,
-                                tint = PayNeonGreen,
+                                tint = StatusVerifiedGreen,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = service.turnaroundTime.ifBlank { "24 - 48 Hours" },
-                                color = PayNeonGreen,
+                                color = StatusVerifiedGreen,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1047,12 +1026,12 @@ fun PaymentScreen1ServiceDetails(
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = null,
-                                tint = PayNeonGreen,
+                                tint = StatusVerifiedGreen,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
                                 text = req,
-                                color = PayTextMuted,
+                                color = MutedSlate,
                                 fontSize = 12.sp
                             )
                         }
@@ -1132,19 +1111,19 @@ fun PaymentScreen2OrderSummary(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isHindi && service.titleHi.isNotBlank()) service.titleHi else service.title,
-                            color = PayTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
                         Text(
                             text = if (isHindi) "फॉर्म भरना और पोर्टल सबमिशन" else "Form Filling & Submission",
-                            color = PayTextMuted,
+                            color = MutedSlate,
                             fontSize = 12.sp
                         )
                     }
                     Text(
                         text = "₹${breakdown.serviceCharge}",
-                        color = PayTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 18.sp
                     )
@@ -1163,7 +1142,7 @@ fun PaymentScreen2OrderSummary(
                 ) {
                     Text(
                         text = if (isHindi) "इसमें क्या शामिल है?" else "What's Included?",
-                        color = PayTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
@@ -1176,12 +1155,12 @@ fun PaymentScreen2OrderSummary(
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = null,
-                                tint = PayNeonGreen,
+                                tint = StatusVerifiedGreen,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = feature,
-                                color = PayTextWhite.copy(alpha = 0.92f),
+                                color = CrispWhite.copy(alpha = 0.92f),
                                 fontSize = 13.sp
                             )
                         }
@@ -1206,14 +1185,14 @@ fun PaymentScreen2OrderSummary(
                     ) {
                         Text(
                             text = if (isHindi) "ग्राहक और दस्तावेज़ विवरण" else "Customer & Attached Documents",
-                            color = PayNeonCyan,
+                            color = ElectricCyan,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )
                         Text(
                             text = if (showEditDetails) (if (isHindi) "बंद करें" else "Done")
                             else (if (isHindi) "संपादित करें" else "Edit Details"),
-                            color = PayNeonBlue,
+                            color = ElectricBlueBright,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
@@ -1224,13 +1203,13 @@ fun PaymentScreen2OrderSummary(
 
                     Text(
                         text = "$customerName • +91 $customerPhone",
-                        color = PayTextWhite,
+                        color = CrispWhite,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = "${attachedDocuments.size} verified document(s) linked from My Documents",
-                        color = PayTextMuted,
+                        color = MutedSlate,
                         fontSize = 12.sp
                     )
 
@@ -1279,7 +1258,7 @@ fun PaymentScreen2OrderSummary(
                             )
                             Button(
                                 onClick = { onApplyCoupon(draftCoupon) },
-                                colors = ButtonDefaults.buttonColors(containerColor = PayNeonIndigo),
+                                colors = ButtonDefaults.buttonColors(containerColor = VividViolet),
                                 modifier = Modifier.testTag("payment_screen2_apply_coupon_button")
                             ) {
                                 Text("Apply")
@@ -1301,7 +1280,7 @@ fun PaymentScreen2OrderSummary(
                 ) {
                     Text(
                         text = if (isHindi) "मूल्य विवरण (Price Details)" else "Price Details",
-                        color = PayTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
@@ -1312,12 +1291,12 @@ fun PaymentScreen2OrderSummary(
                     ) {
                         Text(
                             text = if (isHindi) "सेवा शुल्क" else "Service Charge",
-                            color = PayTextMuted,
+                            color = MutedSlate,
                             fontSize = 13.sp
                         )
                         Text(
                             text = "₹${breakdown.serviceCharge}",
-                            color = PayTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
                         )
@@ -1329,12 +1308,12 @@ fun PaymentScreen2OrderSummary(
                     ) {
                         Text(
                             text = if (isHindi) "सरकारी शुल्क (लगभग)" else "Government Fee (Approx)",
-                            color = PayTextMuted,
+                            color = MutedSlate,
                             fontSize = 13.sp
                         )
                         Text(
                             text = breakdown.governmentFeeRangeLabel,
-                            color = PayTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
                         )
@@ -1347,19 +1326,19 @@ fun PaymentScreen2OrderSummary(
                         ) {
                             Text(
                                 text = "Discount (${breakdown.couponCode})",
-                                color = PayNeonGreen,
+                                color = StatusVerifiedGreen,
                                 fontSize = 13.sp
                             )
                             Text(
                                 text = "- ₹${breakdown.discountAmount}",
-                                color = PayNeonGreen,
+                                color = StatusVerifiedGreen,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
                         }
                     }
 
-                    HorizontalDivider(color = PayBorderSubtle)
+                    HorizontalDivider(color = CharcoalCardBorder)
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1368,13 +1347,13 @@ fun PaymentScreen2OrderSummary(
                     ) {
                         Text(
                             text = if (isHindi) "कुल देय राशि" else "Total Amount",
-                            color = PayTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
                         Text(
                             text = "₹${breakdown.finalPayableAmount}",
-                            color = PayTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 18.sp
                         )
@@ -1390,7 +1369,7 @@ fun PaymentScreen2OrderSummary(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, PayNeonGreen.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .border(1.dp, StatusVerifiedGreen.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
@@ -1401,7 +1380,7 @@ fun PaymentScreen2OrderSummary(
                         modifier = Modifier
                             .size(22.dp)
                             .clip(CircleShape)
-                            .background(PayNeonGreen),
+                            .background(StatusVerifiedGreen),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -1414,7 +1393,7 @@ fun PaymentScreen2OrderSummary(
                     Text(
                         text = if (isHindi) "अपना ऑर्डर कन्फर्म करने के लिए अभी भुगतान करें।"
                         else "Pay now to confirm your order.",
-                        color = PayNeonGreen,
+                        color = StatusVerifiedGreen,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp
                     )
@@ -1474,13 +1453,13 @@ fun PaymentScreen3PaymentMethod(
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
-                    tint = PayNeonGreen,
+                    tint = StatusVerifiedGreen,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (isHindi) "100% सुरक्षित और प्रमाणित भुगतान" else "100% Secure & Safe Payment",
-                    color = PayNeonCyan,
+                    color = ElectricCyan,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1491,13 +1470,13 @@ fun PaymentScreen3PaymentMethod(
         item {
             val isSelected = selectedMethod == PaymentMethodType.UPI_QR
             Surface(
-                color = if (isSelected) Color(0xFF101F44) else PayBgCard,
+                color = if (isSelected) Color(0xFF101F44) else CharcoalSurface,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(
                         width = if (isSelected) 2.dp else 1.dp,
-                        brush = if (isSelected) PayPrimaryGradient else Brush.linearGradient(listOf(PayBorderSubtle, PayBorderSubtle)),
+                        brush = if (isSelected) BlueToPurpleGradientBrush else Brush.linearGradient(listOf(CharcoalCardBorder, CharcoalCardBorder)),
                         shape = RoundedCornerShape(16.dp)
                     )
                     .clickable { onSelectMethod(PaymentMethodType.UPI_QR) }
@@ -1519,13 +1498,13 @@ fun PaymentScreen3PaymentMethod(
                         ) {
                             Text(
                                 text = "UPI ",
-                                color = PayTextWhite,
+                                color = CrispWhite,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp
                             )
                             Text(
                                 text = if (isHindi) "(अनुशंसित)" else "(Recommended)",
-                                color = PayNeonCyan,
+                                color = ElectricCyan,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
@@ -1643,46 +1622,6 @@ fun PaymentScreen4UpiPayment(
             )
         }
 
-        // Center Brand Header
-        item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(Color(0xFF38BDF8), Color(0xFFA855F7))
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "A",
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 18.sp
-                    )
-                }
-                Column {
-                    Text(
-                        text = payeeName,
-                        color = PayTextWhite,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                    Text(
-                        text = "UPI Payment",
-                        color = PayTextMuted,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        }
-
         // White QR Code Card with Scan & Pay ₹150
         item {
             Surface(
@@ -1691,7 +1630,7 @@ fun PaymentScreen4UpiPayment(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .border(2.dp, PayNeonBlue.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+                    .border(2.dp, ElectricBlueBright.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
                     .testTag("payment_screen4_qr_card")
             ) {
                 Column(
@@ -1701,6 +1640,7 @@ fun PaymentScreen4UpiPayment(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Text(payeeName, color = Color(0xFF0F172A), style = MaterialTheme.typography.titleMedium)
                     DynamicUpiQrCanvas(
                         qrData = qrPayload,
                         modifier = Modifier.size(185.dp)
@@ -1725,11 +1665,11 @@ fun PaymentScreen4UpiPayment(
         // UPI ID Bar + Copy Button
         item {
             Surface(
-                color = PayBgCard,
+                color = CharcoalSurface,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, PayBorderSubtle, RoundedCornerShape(12.dp))
+                    .border(1.dp, CharcoalCardBorder, RoundedCornerShape(12.dp))
             ) {
                 Row(
                     modifier = Modifier
@@ -1739,13 +1679,11 @@ fun PaymentScreen4UpiPayment(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "UPI ID: $configuredUpiId",
-                        color = PayTextWhite,
+                        text = "UPI ID · $configuredUpiId",
+                        color = CrispWhite,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.weight(1f)
                     )
                     Button(
                         onClick = { onCopyUpiId(configuredUpiId) },
@@ -1753,7 +1691,7 @@ fun PaymentScreen4UpiPayment(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
-                            .height(34.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("payment_screen4_copy_upi_button")
                     ) {
                         Text(
@@ -1815,7 +1753,7 @@ fun PaymentScreen4UpiPayment(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, PayNeonBlue.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .border(1.dp, ElectricBlueBright.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -1825,13 +1763,13 @@ fun PaymentScreen4UpiPayment(
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = null,
-                        tint = PayNeonCyan,
+                        tint = ElectricCyan,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = if (isHindi) paymentSettings.paymentInstructionsHi
                         else "After payment, submit your UTR reference to verify & confirm your order.",
-                        color = PayTextWhite.copy(alpha = 0.9f),
+                        color = CrispWhite.copy(alpha = 0.9f),
                         fontSize = 12.sp
                     )
                 }
@@ -1895,7 +1833,7 @@ fun PaymentScreen5VerifyingPayment(
                     if (isHindi) "सत्यापन लंबित" else "Verification pending"
                 } else if (isHindi) "भुगतान के बाद अपना UTR दर्ज करें" else "Enter your UTR after payment",
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = PayTextWhite,
+                color = CrispWhite,
                 fontWeight = FontWeight.Bold,
                 fontSize = 19.sp,
                 textAlign = TextAlign.Center
@@ -1913,7 +1851,7 @@ fun PaymentScreen5VerifyingPayment(
                     Text(
                         text = if (isHindi) "UPI UTR / ट्रांजेक्शन रेफरेंस दर्ज करें"
                         else "Submit UPI Transaction / UTR Reference",
-                        color = PayNeonCyan,
+                        color = ElectricCyan,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
@@ -1923,12 +1861,13 @@ fun PaymentScreen5VerifyingPayment(
                         } else {
                             "After you submit your UTR, verification stays pending until an authorized admin checks the payment."
                         },
-                        color = PayTextMuted,
+                        color = MutedSlate,
                         fontSize = 11.sp
                     )
 
                     OutlinedTextField(
                         value = utrInput,
+                        supportingText = { Text(if (isHindi) "अपने UPI ऐप की रसीद पर दिया रेफ़रेंस नंबर लिखें।" else "Find the reference number on the receipt in your UPI app.") },
                         onValueChange = {
                             utrInput = it
                             validationError = null
@@ -1956,7 +1895,7 @@ fun PaymentScreen5VerifyingPayment(
                         Text(
                             text = validationError.orEmpty(),
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            color = PayNeonCoral,
+                            color = StatusErrorRed,
                             fontSize = 12.sp
                         )
                     }
@@ -1976,7 +1915,7 @@ fun PaymentScreen5VerifyingPayment(
                     if (isAdminUser) {
                         OutlinedButton(
                             onClick = { onAdminApproveNow(utrInput.trim()) },
-                            border = androidx.compose.foundation.BorderStroke(1.dp, PayNeonGreen),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, StatusVerifiedGreen),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("payment_screen5_admin_verify_button")
@@ -1984,13 +1923,13 @@ fun PaymentScreen5VerifyingPayment(
                             Icon(
                                 imageVector = Icons.Default.Verified,
                                 contentDescription = null,
-                                tint = PayNeonGreen,
+                                tint = StatusVerifiedGreen,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Admin Desk: Verify & Mark Paid Now",
-                                color = PayNeonGreen,
+                                color = StatusVerifiedGreen,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
                             )
@@ -2007,7 +1946,7 @@ fun PaymentScreen5VerifyingPayment(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, PayBorderSubtle, RoundedCornerShape(12.dp))
+                    .border(1.dp, CharcoalCardBorder, RoundedCornerShape(12.dp))
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -2017,13 +1956,13 @@ fun PaymentScreen5VerifyingPayment(
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = null,
-                        tint = PayNeonCyan,
+                        tint = ElectricCyan,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = if (isHindi) "इसमें कुछ सेकंड लग सकते हैं। कृपया ऐप बंद न करें।"
                         else "This may take a few seconds.\nDo not close the app.",
-                        color = PayTextMuted,
+                        color = MutedSlate,
                         fontSize = 12.sp
                     )
                 }
@@ -2073,12 +2012,12 @@ fun PaymentScreen6PaymentSuccess(
                         .size(86.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isPaid) PayNeonGreen.copy(alpha = 0.18f)
-                            else PayNeonAmber.copy(alpha = 0.18f)
+                            if (isPaid) StatusVerifiedGreen.copy(alpha = 0.18f)
+                            else StatusPendingAmber.copy(alpha = 0.18f)
                         )
                         .border(
                             width = 3.dp,
-                            color = if (isPaid) PayNeonGreen else PayNeonAmber,
+                            color = if (isPaid) StatusVerifiedGreen else StatusPendingAmber,
                             shape = CircleShape
                         ),
                     contentAlignment = Alignment.Center
@@ -2086,7 +2025,7 @@ fun PaymentScreen6PaymentSuccess(
                     Icon(
                         imageVector = if (isPaid) Icons.Default.Check else Icons.Default.HourglassTop,
                         contentDescription = null,
-                        tint = if (isPaid) PayNeonGreen else PayNeonAmber,
+                        tint = if (isPaid) StatusVerifiedGreen else StatusPendingAmber,
                         modifier = Modifier.size(44.dp)
                     )
                 }
@@ -2104,14 +2043,14 @@ fun PaymentScreen6PaymentSuccess(
                     } else {
                         if (isHindi) "भुगतान सत्यापन लंबित" else "Payment Pending Verification"
                     },
-                    color = PayTextWhite,
+                    color = CrispWhite,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 22.sp,
                     modifier = Modifier.testTag("payment_screen6_headline")
                 )
                 Text(
                     text = "₹${payment.finalPayableAmount}",
-                    color = if (isPaid) PayNeonGreen else PayNeonAmber,
+                    color = if (isPaid) StatusVerifiedGreen else StatusPendingAmber,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 34.sp
                 )
@@ -2123,7 +2062,7 @@ fun PaymentScreen6PaymentSuccess(
                         if (isHindi) "आपका UTR सबमिट हो गया है और एडमिन सत्यापन की प्रतीक्षा में है।"
                         else "Your UTR claim is submitted and awaiting Admin verification."
                     },
-                    color = PayTextMuted,
+                    color = MutedSlate,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
                 )
@@ -2144,21 +2083,21 @@ fun PaymentScreen6PaymentSuccess(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = "Order ID", color = PayTextMuted, fontSize = 13.sp)
+                        Text(text = "Order ID", color = MutedSlate, fontSize = 13.sp)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = cleanOrderNo,
-                                color = PayTextWhite,
+                                color = CrispWhite,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
                             Icon(
                                 imageVector = Icons.Default.ContentCopy,
                                 contentDescription = "Copy Order ID",
-                                tint = PayNeonCyan,
+                                tint = ElectricCyan,
                                 modifier = Modifier
                                     .size(16.dp)
                                     .clickable { onCopyOrderId(cleanOrderNo) }
@@ -2167,27 +2106,27 @@ fun PaymentScreen6PaymentSuccess(
                         }
                     }
 
-                    HorizontalDivider(color = PayBorderSubtle)
+                    HorizontalDivider(color = CharcoalCardBorder)
 
                     PaymentKeyValueRow(
                         label = "Transaction ID",
                         value = payment.transactionReference.ifBlank { "—" }
                     )
 
-                    HorizontalDivider(color = PayBorderSubtle)
+                    HorizontalDivider(color = CharcoalCardBorder)
 
                     PaymentKeyValueRow(
                         label = "Payment Method",
                         value = "UPI",
-                        trailingBadgeColor = PayNeonGreen
+                        trailingBadgeColor = StatusVerifiedGreen
                     )
 
-                    HorizontalDivider(color = PayBorderSubtle)
+                    HorizontalDivider(color = CharcoalCardBorder)
 
                     PaymentKeyValueRow(
                         label = "Paid On",
                         value = payment.formattedDateTime(),
-                        trailingBadgeColor = PayNeonGreen
+                        trailingBadgeColor = StatusVerifiedGreen
                     )
                 }
             }
@@ -2197,14 +2136,14 @@ fun PaymentScreen6PaymentSuccess(
             item {
                 OutlinedButton(
                     onClick = onAdminMarkPaid,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, PayNeonGreen),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusVerifiedGreen),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("payment_screen6_admin_mark_paid_button")
                 ) {
                     Text(
                         text = "Admin: Approve & Mark Payment as Paid",
-                        color = PayNeonGreen,
+                        color = StatusVerifiedGreen,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -2227,7 +2166,7 @@ fun PaymentScreen6PaymentSuccess(
                 OutlinedButton(
                     onClick = onViewReceipt,
                     shape = RoundedCornerShape(14.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, PayNeonCyan.copy(alpha = 0.6f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.6f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -2235,7 +2174,7 @@ fun PaymentScreen6PaymentSuccess(
                 ) {
                     Text(
                         text = if (isHindi) "डिजिटल रसीद देखें" else "View Payment Receipt",
-                        color = PayNeonCyan,
+                        color = ElectricCyan,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -2243,7 +2182,7 @@ fun PaymentScreen6PaymentSuccess(
                 OutlinedButton(
                     onClick = onBackToHome,
                     shape = RoundedCornerShape(14.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, PayBorderSubtle),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CharcoalCardBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -2251,7 +2190,7 @@ fun PaymentScreen6PaymentSuccess(
                 ) {
                     Text(
                         text = if (isHindi) "होम पर वापस जाएं" else "Back to Home",
-                        color = PayTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -2303,7 +2242,7 @@ fun PaymentScreen7OrderConfirmation(
             ) {
                 Text(
                     text = if (isHindi) "ऑर्डर कन्फर्म हो गया" else "Order Confirmed",
-                    color = PayTextWhite,
+                    color = CrispWhite,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 22.sp,
                     modifier = Modifier.testTag("payment_screen7_title")
@@ -2311,7 +2250,7 @@ fun PaymentScreen7OrderConfirmation(
                 Text(
                     text = if (isHindi) "आपका ऑर्डर सफलतापूर्वक बना दिया गया है और अब समीक्षाधीन है।"
                     else "Your order has been successfully created and is now under review.",
-                    color = PayTextMuted,
+                    color = MutedSlate,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
                 )
@@ -2332,21 +2271,21 @@ fun PaymentScreen7OrderConfirmation(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = "Order ID", color = PayTextMuted, fontSize = 13.sp)
+                        Text(text = "Order ID", color = MutedSlate, fontSize = 13.sp)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = cleanOrderNo,
-                                color = PayTextWhite,
+                                color = CrispWhite,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
                             Icon(
                                 imageVector = Icons.Default.ContentCopy,
                                 contentDescription = "Copy Order ID",
-                                tint = PayNeonCyan,
+                                tint = ElectricCyan,
                                 modifier = Modifier
                                     .size(16.dp)
                                     .clickable { onCopyOrderId(cleanOrderNo) }
@@ -2354,21 +2293,21 @@ fun PaymentScreen7OrderConfirmation(
                         }
                     }
 
-                    HorizontalDivider(color = PayBorderSubtle)
+                    HorizontalDivider(color = CharcoalCardBorder)
 
                     PaymentKeyValueRow(
                         label = "Service",
-                        value = payment.serviceTitle.ifBlank { "Bihar Scholarship Form" }
+                        value = payment.serviceTitle.ifBlank { if (isHindi) "सेवा" else "Service" }
                     )
 
-                    HorizontalDivider(color = PayBorderSubtle)
+                    HorizontalDivider(color = CharcoalCardBorder)
 
                     PaymentKeyValueRow(
                         label = "Total Amount",
                         value = "₹${payment.finalPayableAmount}"
                     )
 
-                    HorizontalDivider(color = PayBorderSubtle)
+                    HorizontalDivider(color = CharcoalCardBorder)
 
                     // Payment Status Pill (Green 'Paid' vs Amber 'Pending Verification')
                     Row(
@@ -2376,7 +2315,7 @@ fun PaymentScreen7OrderConfirmation(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = "Payment Status", color = PayTextMuted, fontSize = 13.sp)
+                        Text(text = "Payment Status", color = MutedSlate, fontSize = 13.sp)
                         Surface(
                             color = if (isPaid) Color(0xFF15803D) else Color(0xFFB45309),
                             shape = RoundedCornerShape(50),
@@ -2403,7 +2342,7 @@ fun PaymentScreen7OrderConfirmation(
                         }
                     }
 
-                    HorizontalDivider(color = PayBorderSubtle)
+                    HorizontalDivider(color = CharcoalCardBorder)
 
                     // Order Status Pill (Blue 'Received')
                     Row(
@@ -2411,7 +2350,7 @@ fun PaymentScreen7OrderConfirmation(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = "Order Status", color = PayTextMuted, fontSize = 13.sp)
+                        Text(text = "Order Status", color = MutedSlate, fontSize = 13.sp)
                         Surface(
                             color = Color(0xFF2563EB),
                             shape = RoundedCornerShape(50),
@@ -2445,15 +2384,15 @@ fun PaymentScreen7OrderConfirmation(
                 OutlinedButton(
                     onClick = onViewReceipt,
                     shape = RoundedCornerShape(14.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, PayBorderSubtle),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CharcoalCardBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("payment_screen7_view_receipt_button")
                 ) {
                     Text(
-                        text = if (isHindi) "रसीद देखें (View Receipt)" else "View Receipt",
-                        color = PayTextWhite,
+                        text = if (isHindi) "रसीद देखें" else "View Receipt",
+                        color = CrispWhite,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -2501,7 +2440,7 @@ fun PaymentScreen8DigitalReceipt(
                 )
                 Text(
                     text = if (isHindi) "विकल्प" else "Options",
-                    color = PayNeonCyan,
+                    color = ElectricCyan,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
@@ -2519,7 +2458,7 @@ fun PaymentScreen8DigitalReceipt(
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(2.dp, PayNeonBlue.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+                    .border(2.dp, ElectricBlueBright.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
                     .testTag("payment_screen8_white_receipt_card")
             ) {
                 Column(
@@ -2572,11 +2511,11 @@ fun PaymentScreen8DigitalReceipt(
                         }
 
                         Surface(
-                            color = if (isPaid) Color(0xFF16A34A) else Color(0xFFD97706),
+                            color = if (isPaid) Color(0xFF166534) else Color(0xFF854D0E),
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = if (isPaid) "PAID" else "PENDING",
+                                text = if (isHindi) payment.parsedStatus.badgeTextHi else payment.parsedStatus.badgeTextEn,
                                 color = Color.White,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 11.sp,
@@ -2630,7 +2569,7 @@ fun PaymentScreen8DigitalReceipt(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = payment.serviceTitle.ifBlank { "Bihar Scholarship Form" },
+                                text = payment.serviceTitle.ifBlank { if (isHindi) "सेवा" else "Service" },
                                 color = Color(0xFF0F172A),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
@@ -2708,25 +2647,25 @@ fun PaymentScreen8DigitalReceipt(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        OutlinedButton(
+                        Button(
                             onClick = onDownloadPdf,
                             shape = RoundedCornerShape(10.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF2563EB)),
+                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("payment_screen8_download_pdf_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Download,
                                 contentDescription = null,
-                                tint = Color(0xFF2563EB),
+                                tint = Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Download PDF",
-                                color = Color(0xFF2563EB),
+                                text = if (isHindi) "PDF डाउनलोड" else "Download PDF",
+                                color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
                             )
@@ -2738,7 +2677,7 @@ fun PaymentScreen8DigitalReceipt(
                             border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF2563EB)),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("payment_screen8_share_receipt_button")
                         ) {
                             Icon(
@@ -2822,14 +2761,14 @@ fun PaymentScreen9OrderTracking(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = payment.serviceTitle.ifBlank { "Bihar Scholarship Form" },
-                            color = PayTextWhite,
+                            text = payment.serviceTitle.ifBlank { if (isHindi) "सेवा" else "Service" },
+                            color = CrispWhite,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 16.sp
                         )
                         Text(
                             text = cleanOrderNo,
-                            color = PayTextMuted,
+                            color = MutedSlate,
                             fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace
                         )
@@ -2922,7 +2861,7 @@ fun PaymentScreen9OrderTracking(
                 OutlinedButton(
                     onClick = onOpenDigitalReceipt,
                     shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, PayNeonCyan),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ElectricCyan),
                     modifier = Modifier
                         .weight(1f)
                         .height(46.dp)
@@ -2931,13 +2870,13 @@ fun PaymentScreen9OrderTracking(
                     Icon(
                         imageVector = Icons.Default.ReceiptLong,
                         contentDescription = null,
-                        tint = PayNeonCyan,
+                        tint = ElectricCyan,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (isHindi) "रसीद देखें" else "View Receipt",
-                        color = PayNeonCyan,
+                        color = ElectricCyan,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )
@@ -2946,7 +2885,7 @@ fun PaymentScreen9OrderTracking(
                 OutlinedButton(
                     onClick = onOpenReceiptOptions,
                     shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, PayNeonPurple),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, LuminousPurple),
                     modifier = Modifier
                         .weight(1f)
                         .height(46.dp)
@@ -2954,7 +2893,7 @@ fun PaymentScreen9OrderTracking(
                 ) {
                     Text(
                         text = if (isHindi) "रसीद विकल्प" else "Receipt Options",
-                        color = PayTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )
@@ -3006,68 +2945,7 @@ fun PaymentScreen10ReceiptOptions(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Mini White Receipt Thumbnail
-                    Surface(
-                        color = Color.White,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .width(56.dp)
-                            .height(68.dp)
-                            .border(1.dp, PayNeonBlue, RoundedCornerShape(8.dp))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(5.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "AOC",
-                                    color = Color(0xFF0F172A),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 6.sp
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(Color(0xFF16A34A))
-                                        .padding(horizontal = 2.dp, vertical = 1.dp)
-                                ) {
-                                    Text(
-                                        text = "PAID",
-                                        color = Color.White,
-                                        fontSize = 4.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                            HorizontalDivider(color = Color(0xFFCBD5E1))
-                            Text(
-                                text = payment.receiptNumber.take(12),
-                                color = Color(0xFF475569),
-                                fontSize = 5.sp,
-                                maxLines = 1
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(Color(0xFFDCFCE7))
-                                    .padding(2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "₹${payment.finalPayableAmount}",
-                                    color = Color(0xFF15803D),
-                                    fontSize = 6.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
+                    Icon(Icons.Default.ReceiptLong, null, tint = ElectricCyan, modifier = Modifier.size(32.dp))
 
                     Column(
                         modifier = Modifier.weight(1f),
@@ -3079,8 +2957,8 @@ fun PaymentScreen10ReceiptOptions(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = payment.serviceTitle.ifBlank { "Bihar Scholarship Form" },
-                                color = PayTextWhite,
+                                text = payment.serviceTitle.ifBlank { if (isHindi) "सेवा" else "Service" },
+                                color = CrispWhite,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                                 modifier = Modifier.weight(1f),
@@ -3089,14 +2967,14 @@ fun PaymentScreen10ReceiptOptions(
                             )
                             Text(
                                 text = "₹${payment.finalPayableAmount}",
-                                color = PayTextWhite,
+                                color = CrispWhite,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp
                             )
                         }
                         Text(
-                            text = "Paid on ${payment.formattedDateTime()}",
-                            color = PayTextMuted,
+                            text = "${if (isHindi) payment.parsedStatus.badgeTextHi else payment.parsedStatus.badgeTextEn} · ${payment.formattedDateTime()}",
+                            color = MutedSlate,
                             fontSize = 12.sp
                         )
                     }
@@ -3110,25 +2988,25 @@ fun PaymentScreen10ReceiptOptions(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     ReceiptOptionActionRow(
                         icon = Icons.Default.Visibility,
-                        title = if (isHindi) "रसीद देखें (View Receipt)" else "View Receipt",
+                        title = if (isHindi) "रसीद देखें" else "View Receipt",
                         testTag = "payment_screen10_view_receipt_row",
                         onClick = onViewReceipt
                     )
-                    HorizontalDivider(color = PayBorderSubtle)
+                    HorizontalDivider(color = CharcoalCardBorder)
                     ReceiptOptionActionRow(
                         icon = Icons.Default.Download,
-                        title = if (isHindi) "PDF डाउनलोड करें (Download PDF)" else "Download PDF",
+                        title = if (isHindi) "PDF डाउनलोड करें" else "Download PDF",
                         testTag = "payment_screen10_download_pdf_row",
                         onClick = onDownloadPdf
                     )
-                    HorizontalDivider(color = PayBorderSubtle)
+                    HorizontalDivider(color = CharcoalCardBorder)
                     ReceiptOptionActionRow(
                         icon = Icons.Default.Share,
                         title = if (isHindi) "रसीद साझा करें (Share Receipt)" else "Share Receipt",
                         testTag = "payment_screen10_share_receipt_row",
                         onClick = onShareReceipt
                     )
-                    HorizontalDivider(color = PayBorderSubtle)
+                    HorizontalDivider(color = CharcoalCardBorder)
                     ReceiptOptionActionRow(
                         icon = Icons.Default.Description,
                         title = if (isHindi) "ऑर्डर विवरण (Order Details)" else "Order Details",
@@ -3146,7 +3024,7 @@ fun PaymentScreen10ReceiptOptions(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, PayNeonCyan.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                    .border(1.dp, ElectricCyan.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
                     .clickable { onContactSupport() }
                     .testTag("payment_screen10_need_help_card")
             ) {
@@ -3162,34 +3040,34 @@ fun PaymentScreen10ReceiptOptions(
                             .size(44.dp)
                             .clip(CircleShape)
                             .background(Color(0xFF102A56))
-                            .border(1.dp, PayNeonCyan, CircleShape),
+                            .border(1.dp, ElectricCyan, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.HeadsetMic,
                             contentDescription = null,
-                            tint = PayNeonCyan,
+                            tint = ElectricCyan,
                             modifier = Modifier.size(24.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isHindi) "सहायता चाहिए? (Need Help?)" else "Need Help?",
-                            color = PayNeonCyan,
+                            color = ElectricCyan,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
                         Text(
                             text = if (isHindi) "भुगतान या रसीद से संबंधित किसी भी समस्या के लिए संपर्क करें।"
                             else "If you face any issue with payment or receipt, contact us.",
-                            color = PayTextMuted,
+                            color = MutedSlate,
                             fontSize = 12.sp
                         )
                     }
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
-                        tint = PayTextMuted
+                        tint = MutedSlate
                     )
                 }
             }
@@ -3207,11 +3085,11 @@ private fun NeonGlassCard(
     content: @Composable () -> Unit
 ) {
     Surface(
-        color = PayBgCard,
+        color = CharcoalSurface,
         shape = RoundedCornerShape(16.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, PayCardBorderBrush, RoundedCornerShape(16.dp)),
+            .border(1.dp, FuturisticCardBorderBrush, RoundedCornerShape(16.dp)),
         content = content
     )
 }
@@ -3223,37 +3101,15 @@ private fun NeonGradientButton(
     onClick: () -> Unit,
     showArrow: Boolean = true
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(PayPrimaryGradient)
-            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
+    FuturisticGradientButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().testTag(testTag).heightIn(min = 52.dp),
+        cornerRadius = 14.dp
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = text,
-                color = Color.White,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 16.sp
-            )
-            if (showArrow) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+        Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (showArrow) {
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -3275,19 +3131,19 @@ private fun PaymentScreenTopBar(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(PayBgCard)
-                .border(1.dp, PayBorderSubtle, CircleShape)
+                .background(CharcoalSurface)
+                .border(1.dp, CharcoalCardBorder, CircleShape)
                 .testTag(backTestTag)
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Back",
-                tint = PayTextWhite
+                tint = CrispWhite
             )
         }
         Text(
             text = title,
-            color = PayTextWhite,
+            color = CrispWhite,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 18.sp
         )
@@ -3301,10 +3157,10 @@ private fun ProcessFeatureTile(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = PayBgCard,
+        color = CharcoalSurface,
         shape = RoundedCornerShape(12.dp),
         modifier = modifier
-            .border(1.dp, PayNeonBlue.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .border(1.dp, ElectricBlueBright.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
     ) {
         Column(
             modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
@@ -3314,12 +3170,12 @@ private fun ProcessFeatureTile(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = PayNeonCyan,
+                tint = ElectricCyan,
                 modifier = Modifier.size(22.dp)
             )
             Text(
                 text = title,
-                color = PayTextWhite,
+                color = CrispWhite,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
@@ -3398,10 +3254,10 @@ private fun RadioCheckCircle(selected: Boolean) {
         modifier = Modifier
             .size(24.dp)
             .clip(CircleShape)
-            .background(if (selected) PayNeonBlue else Color.Transparent)
+            .background(if (selected) ElectricBlueBright else Color.Transparent)
             .border(
                 width = 2.dp,
-                color = if (selected) PayNeonBlue else PayTextMuted,
+                color = if (selected) ElectricBlueBright else MutedSlate,
                 shape = CircleShape
             ),
         contentAlignment = Alignment.Center
@@ -3447,13 +3303,13 @@ private fun PaymentMethodSelectableCard(
     onClick: () -> Unit
 ) {
     Surface(
-        color = if (selected) Color(0xFF101F44) else PayBgCard,
+        color = if (selected) Color(0xFF101F44) else CharcoalSurface,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
             .border(
                 width = if (selected) 2.dp else 1.dp,
-                color = if (selected) PayNeonCyan else PayBorderSubtle,
+                color = if (selected) ElectricCyan else CharcoalCardBorder,
                 shape = RoundedCornerShape(16.dp)
             )
             .clickable(onClick = onClick)
@@ -3468,19 +3324,19 @@ private fun PaymentMethodSelectableCard(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = PayNeonCyan,
+                tint = ElectricCyan,
                 modifier = Modifier.size(24.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = PayTextWhite,
+                    color = CrispWhite,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
                 )
                 Text(
                     text = subtitle,
-                    color = PayTextMuted,
+                    color = MutedSlate,
                     fontSize = 11.sp
                 )
             }
@@ -3495,11 +3351,11 @@ private fun GatewayComingSoonMethodRow(
     icon: ImageVector
 ) {
     Surface(
-        color = PayBgCard.copy(alpha = 0.65f),
+        color = CharcoalSurface.copy(alpha = 0.65f),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, PayBorderSubtle.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .border(1.dp, CharcoalCardBorder.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -3509,19 +3365,19 @@ private fun GatewayComingSoonMethodRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = PayTextMuted,
+                tint = MutedSlate,
                 modifier = Modifier.size(22.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = PayTextWhite.copy(alpha = 0.75f),
+                    color = CrispWhite.copy(alpha = 0.75f),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp
                 )
                 Text(
                     text = subtitle,
-                    color = PayTextMuted.copy(alpha = 0.75f),
+                    color = MutedSlate.copy(alpha = 0.75f),
                     fontSize = 11.sp
                 )
             }
@@ -3571,7 +3427,7 @@ private fun UpiAppLauncherTile(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .size(50.dp)
-                .border(1.dp, PayBorderSubtle, RoundedCornerShape(14.dp))
+                .border(1.dp, CharcoalCardBorder, RoundedCornerShape(14.dp))
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
@@ -3584,7 +3440,7 @@ private fun UpiAppLauncherTile(
         }
         Text(
             text = appName,
-            color = PayTextWhite,
+            color = CrispWhite,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium
         )
@@ -3658,7 +3514,7 @@ private fun ParcelBox3DIllustration(modifier: Modifier = Modifier) {
                 .padding(4.dp)
                 .size(30.dp)
                 .clip(CircleShape)
-                .background(PayNeonGreen)
+                .background(StatusVerifiedGreen)
                 .border(2.dp, Color.White, CircleShape),
             contentAlignment = Alignment.Center
         ) {
@@ -3683,14 +3539,14 @@ private fun PaymentKeyValueRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, color = PayTextMuted, fontSize = 13.sp)
+        Text(text = label, color = MutedSlate, fontSize = 13.sp)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = value,
-                color = PayTextWhite,
+                color = CrispWhite,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp
             )
@@ -3749,12 +3605,12 @@ private fun OrderTrackingTimelineStage(
                     .size(32.dp)
                     .clip(CircleShape)
                     .background(
-                        if (isCompletedOrActive) PayNeonGreen.copy(alpha = 0.2f)
+                        if (isCompletedOrActive) StatusVerifiedGreen.copy(alpha = 0.2f)
                         else Color(0xFF14213D)
                     )
                     .border(
                         width = 2.dp,
-                        color = if (isCompletedOrActive) PayNeonGreen else PayBorderSubtle,
+                        color = if (isCompletedOrActive) StatusVerifiedGreen else CharcoalCardBorder,
                         shape = CircleShape
                     ),
                 contentAlignment = Alignment.Center
@@ -3762,7 +3618,7 @@ private fun OrderTrackingTimelineStage(
                 Icon(
                     imageVector = if (isCompletedOrActive) Icons.Default.Check else Icons.Default.Inventory2,
                     contentDescription = null,
-                    tint = if (isCompletedOrActive) PayNeonGreen else PayTextMuted,
+                    tint = if (isCompletedOrActive) StatusVerifiedGreen else MutedSlate,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -3771,7 +3627,7 @@ private fun OrderTrackingTimelineStage(
                     modifier = Modifier
                         .width(2.dp)
                         .height(42.dp)
-                        .background(if (isCompletedOrActive) PayNeonGreen.copy(alpha = 0.6f) else PayBorderSubtle)
+                        .background(if (isCompletedOrActive) StatusVerifiedGreen.copy(alpha = 0.6f) else CharcoalCardBorder)
                 )
             }
         }
@@ -3784,20 +3640,20 @@ private fun OrderTrackingTimelineStage(
         ) {
             Text(
                 text = title,
-                color = if (isCompletedOrActive) PayTextWhite else PayTextMuted,
+                color = if (isCompletedOrActive) CrispWhite else MutedSlate,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp
             )
             if (timestamp.isNotBlank()) {
                 Text(
                     text = timestamp,
-                    color = PayNeonCyan,
+                    color = ElectricCyan,
                     fontSize = 11.sp
                 )
             }
             Text(
                 text = subtitle,
-                color = PayTextMuted,
+                color = MutedSlate,
                 fontSize = 12.sp
             )
         }
@@ -3823,12 +3679,12 @@ private fun ReceiptOptionActionRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = PayNeonCyan,
+            tint = ElectricCyan,
             modifier = Modifier.size(22.dp)
         )
         Text(
             text = title,
-            color = PayTextWhite,
+            color = CrispWhite,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
             modifier = Modifier.weight(1f)
@@ -3836,20 +3692,20 @@ private fun ReceiptOptionActionRow(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = PayTextMuted
+            tint = MutedSlate
         )
     }
 }
 
 @Composable
 private fun paymentTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = PayTextWhite,
-    unfocusedTextColor = PayTextWhite,
-    focusedBorderColor = PayNeonCyan,
-    unfocusedBorderColor = PayBorderSubtle,
-    focusedLabelColor = PayNeonCyan,
-    unfocusedLabelColor = PayTextMuted,
-    cursorColor = PayNeonCyan
+    focusedTextColor = CrispWhite,
+    unfocusedTextColor = CrispWhite,
+    focusedBorderColor = ElectricCyan,
+    unfocusedBorderColor = CharcoalCardBorder,
+    focusedLabelColor = ElectricCyan,
+    unfocusedLabelColor = MutedSlate,
+    cursorColor = ElectricCyan
 )
 
 private fun copyToClipboard(context: Context, label: String, text: String) {

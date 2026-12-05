@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -270,55 +271,6 @@ fun HomeCatalogueScreen(
         listOf(allChip) + baseCats
     }
 
-    val quickAccessShortcuts = remember {
-        listOf(
-            HomeServiceShortcutSpec(
-                id = "aadhaar",
-                labelEn = "Aadhaar",
-                labelHi = "आधार",
-                icon = Icons.Default.Fingerprint,
-                accentColor = Color(0xFFF97316),
-                targetCategoryKey = "certificate",
-                matchKeywords = listOf("aadhaar", "आधार", "rtps", "certificate", "uidai"),
-                drawableResId = R.drawable.cover_aadhaar,
-                sortOrder = 1L
-            ),
-            HomeServiceShortcutSpec(
-                id = "pan",
-                labelEn = "PAN",
-                labelHi = "पैन कार्ड",
-                icon = Icons.Default.CreditCard,
-                accentColor = ElectricBlueBright,
-                targetCategoryKey = "certificate",
-                matchKeywords = listOf("pan", "पैन", "nsdl", "uti"),
-                drawableResId = R.drawable.cover_pan,
-                sortOrder = 2L
-            ),
-            HomeServiceShortcutSpec(
-                id = "voter_id",
-                labelEn = "Voter ID",
-                labelHi = "वोटर आईडी",
-                icon = Icons.Default.HowToVote,
-                accentColor = LuminousPurple,
-                targetCategoryKey = "gov_form",
-                matchKeywords = listOf("voter", "वोटर", "epic", "election"),
-                drawableResId = R.drawable.cover_voter,
-                sortOrder = 3L
-            ),
-            HomeServiceShortcutSpec(
-                id = "passport",
-                labelEn = "Passport",
-                labelHi = "पासपोर्ट",
-                icon = Icons.Default.Public,
-                accentColor = Color(0xFF10B981),
-                targetCategoryKey = "gov_form",
-                matchKeywords = listOf("passport", "पासपोर्ट", "visa", "police verification"),
-                drawableResId = R.drawable.cover_passport,
-                sortOrder = 4L
-            )
-        )
-    }
-
     val referenceGridCategories = remember(categories) {
         val standardTwelve = listOf(
             HomeServiceShortcutSpec(
@@ -509,6 +461,11 @@ fun HomeCatalogueScreen(
             }
 
         mergedStandard + extraCustomCategories
+    }
+
+    val popularIds = remember { setOf("aadhaar_services", "pan_card", "voter_id", "passport") }
+    val (quickAccessShortcuts, otherCategories) = remember(referenceGridCategories) {
+        referenceGridCategories.partition { it.id in popularIds }
     }
 
     LaunchedEffect(openAddServiceTrigger) {
@@ -794,7 +751,7 @@ fun HomeCatalogueScreen(
             }
 
             serviceCategoryGrid(
-                categories = referenceGridCategories,
+                categories = otherCategories,
                 selectedShortcutId = activeShortcutSpec?.id,
                 selectedCategoryKey = selectedCategoryKey,
                 isHindi = isHindi,
@@ -1019,7 +976,7 @@ fun HomeCatalogueScreen(
                                             .testTag("category_header_view_all_btn")
                                     ) {
                                         Text(
-                                            text = if (isHindi) "सभी देखें" else "View All",
+                                            text = if (isHindi) "सभी सेवाएँ" else "All services",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = ElectricCyan
@@ -1664,8 +1621,9 @@ private fun LazyListScope.serviceCategoryGrid(
     onViewAllClick: () -> Unit
 ) {
     val columnCount = when {
-        fontScale > 1.35f && screenWidth < 360.dp -> 2
-        fontScale > 1.35f -> 3
+        fontScale >= 1.8f -> 1
+        screenWidth < 360.dp || fontScale > 1.25f -> 2
+        screenWidth < 600.dp -> 3
         else -> 4
     }
     val isUltraNarrow = screenWidth < 350.dp
@@ -1701,7 +1659,7 @@ private fun LazyListScope.serviceCategoryGrid(
 
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        text = if (isHindi) "सभी सेवाएँ" else "All Services",
+                        text = if (isHindi) "और श्रेणियाँ" else "More categories",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground
@@ -1776,7 +1734,7 @@ private fun LazyListScope.serviceCategoryGrid(
                         )
                         Text(
                             catSpec.localizedLabel(isHindi),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = CrispWhite,
                             minLines = 2,
                             textAlign = TextAlign.Center
@@ -2722,10 +2680,11 @@ private fun ServiceCatalogueCard(
             //    1) WhatsApp Inquiry (Green/Teal premium style)
             //    2) Apply Now (Blue-to-Purple gradient with document icon)
             // =========================================================================
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                maxItemsInEachRow = if (isCompactNarrow || LocalDensity.current.fontScale > 1.2f) 1 else 2
             ) {
                 OutlinedButton(
                     onClick = onWhatsAppOrderClick,
@@ -2747,7 +2706,7 @@ private fun ServiceCatalogueCard(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .minimumInteractiveComponentSize()
                         .bounceClick()
                         .testTag("whatsapp_order_button_${service.id}")
@@ -2769,9 +2728,7 @@ private fun ServiceCatalogueCard(
                         },
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        textAlign = TextAlign.Center
                     )
                 }
 
@@ -2785,7 +2742,7 @@ private fun ServiceCatalogueCard(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("view_service_button_${service.id}")
                 ) {
                     Icon(
@@ -2806,9 +2763,7 @@ private fun ServiceCatalogueCard(
                             MaterialTheme.typography.labelLarge
                         },
                         fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        textAlign = TextAlign.Center
                     )
                 }
             }

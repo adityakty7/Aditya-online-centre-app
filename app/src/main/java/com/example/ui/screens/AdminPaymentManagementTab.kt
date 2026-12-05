@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.example.ui.theme.StatusErrorRed
+import com.example.ui.theme.StatusPendingAmber
+import com.example.ui.theme.StatusVerifiedGreen
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.CharcoalElevated
+import com.example.ui.theme.CharcoalSurface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,12 +74,6 @@ import com.example.data.repository.ReceiptPdfGenerator
 import java.util.Calendar
 import java.util.Locale
 
-private val AdminPayCardBg = Color(0xFF0F172A)
-private val AdminPayElevated = Color(0xFF1E293B)
-private val AdminNeonCyan = Color(0xFF22D3EE)
-private val AdminNeonGreen = Color(0xFF22C55E)
-private val AdminNeonAmber = Color(0xFFF59E0B)
-private val AdminNeonRed = Color(0xFFF43F5E)
 
 @Composable
 fun AdminPaymentManagementTab(
@@ -89,12 +90,13 @@ fun AdminPaymentManagementTab(
         refundReason: String
     ) -> Unit,
     onSavePaymentSettings: (PaymentSettingsConfig) -> Unit,
+    initialStatusFilter: String = "all",
     onStatusMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var statusFilter by rememberSaveable { mutableStateOf("all") }
+    var statusFilter by rememberSaveable(initialStatusFilter) { mutableStateOf(initialStatusFilter) }
     var showSettingsEditor by rememberSaveable { mutableStateOf(false) }
 
     // UPI & Payment settings draft
@@ -181,7 +183,9 @@ fun AdminPaymentManagementTab(
         }
     }
 
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (initialStatusFilter == "pending_verification") 1 else 0)
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("admin_payments_tab_list"),
@@ -191,8 +195,8 @@ fun AdminPaymentManagementTab(
         // 1. Collection Summary Dashboard Cards (6 Metrics)
         item(key = "payment_summary_metrics") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = AdminPayCardBg),
-                border = BorderStroke(1.dp, AdminNeonCyan.copy(alpha = 0.45f)),
+                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -214,7 +218,7 @@ fun AdminPaymentManagementTab(
                             )
                             Text(
                                 text = "Configured UPI ID: ${paymentSettings.upiId}",
-                                color = AdminNeonCyan,
+                                color = ElectricCyan,
                                 fontSize = 12.sp
                             )
                         }
@@ -222,20 +226,20 @@ fun AdminPaymentManagementTab(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = { showSettingsEditor = !showSettingsEditor },
-                                border = BorderStroke(1.dp, AdminNeonCyan),
+                                border = BorderStroke(1.dp, ElectricCyan),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.testTag("admin_toggle_upi_settings_btn")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.QrCode2,
                                     contentDescription = null,
-                                    tint = AdminNeonCyan,
+                                    tint = ElectricCyan,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (isHindi) "UPI सेटिंग्स" else "UPI Config",
-                                    color = AdminNeonCyan,
+                                    color = ElectricCyan,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -253,20 +257,20 @@ fun AdminPaymentManagementTab(
                                         }
                                     )
                                 },
-                                border = BorderStroke(1.dp, AdminNeonGreen),
+                                border = BorderStroke(1.dp, StatusVerifiedGreen),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.testTag("admin_payments_export_csv_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.FileDownload,
                                     contentDescription = null,
-                                    tint = AdminNeonGreen,
+                                    tint = StatusVerifiedGreen,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "CSV",
-                                    color = AdminNeonGreen,
+                                    color = StatusVerifiedGreen,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -282,13 +286,13 @@ fun AdminPaymentManagementTab(
                         PaymentMetricMiniTile(
                             label = if (isHindi) "कुल संग्रह" else "Total Collected",
                             value = "₹$totalCollected",
-                            accent = AdminNeonGreen,
+                            accent = StatusVerifiedGreen,
                             modifier = Modifier.weight(1f)
                         )
                         PaymentMetricMiniTile(
                             label = if (isHindi) "आज का संग्रह" else "Today's Collection",
                             value = "₹$todayCollected",
-                            accent = AdminNeonCyan,
+                            accent = ElectricCyan,
                             modifier = Modifier.weight(1f)
                         )
                         PaymentMetricMiniTile(
@@ -306,13 +310,13 @@ fun AdminPaymentManagementTab(
                         PaymentMetricMiniTile(
                             label = if (isHindi) "सत्यापन लंबित" else "Pending Verify",
                             value = "$pendingVerificationCount",
-                            accent = AdminNeonAmber,
+                            accent = StatusPendingAmber,
                             modifier = Modifier.weight(1f)
                         )
                         PaymentMetricMiniTile(
                             label = if (isHindi) "अस्वीकृत / विफल" else "Failed / Expired",
                             value = "$failedPaymentsCount",
-                            accent = AdminNeonRed,
+                            accent = StatusErrorRed,
                             modifier = Modifier.weight(1f)
                         )
                         PaymentMetricMiniTile(
@@ -330,7 +334,7 @@ fun AdminPaymentManagementTab(
         if (showSettingsEditor) {
             item(key = "upi_payment_settings_editor") {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = AdminPayCardBg),
+                    colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
                     border = BorderStroke(1.dp, Color(0xFFA855F7)),
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
@@ -344,7 +348,7 @@ fun AdminPaymentManagementTab(
                         Text(
                             text = if (isHindi) "व्यापारिक UPI और डिजिटल रसीद कॉन्फ़िगरेशन"
                             else "Business UPI & Digital Receipt Configuration",
-                            color = AdminNeonCyan,
+                            color = ElectricCyan,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 15.sp
                         )
@@ -435,7 +439,7 @@ fun AdminPaymentManagementTab(
                                 )
                                 showSettingsEditor = false
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = AdminNeonCyan, contentColor = Color.Black),
+                            colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color.Black),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("admin_save_upi_settings_btn")
@@ -461,7 +465,7 @@ fun AdminPaymentManagementTab(
                             else "Search Order ID, Receipt No, Customer, Mobile, or UTR..."
                         )
                     },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AdminNeonCyan) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ElectricCyan) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -557,7 +561,7 @@ private fun PaymentMetricMiniTile(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = AdminPayElevated,
+        color = CharcoalElevated,
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
         modifier = modifier
@@ -601,10 +605,10 @@ private fun AdminPaymentVerificationCard(
 ) {
     val parsedStatus = payment.parsedStatus
     val statusColor = when (parsedStatus) {
-        PaymentStatusType.PAID -> AdminNeonGreen
-        PaymentStatusType.PENDING_VERIFICATION -> AdminNeonAmber
-        PaymentStatusType.FAILED, PaymentStatusType.EXPIRED -> AdminNeonRed
-        else -> AdminNeonCyan
+        PaymentStatusType.PAID -> StatusVerifiedGreen
+        PaymentStatusType.PENDING_VERIFICATION -> StatusPendingAmber
+        PaymentStatusType.FAILED, PaymentStatusType.EXPIRED -> StatusErrorRed
+        else -> ElectricCyan
     }
 
     var adminNoteInput by rememberSaveable(payment.verificationNote) {
@@ -622,7 +626,7 @@ private fun AdminPaymentVerificationCard(
     }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = AdminPayCardBg),
+        colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
         border = BorderStroke(1.dp, statusColor.copy(alpha = 0.55f)),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
@@ -646,8 +650,8 @@ private fun AdminPaymentVerificationCard(
                         fontSize = 15.sp
                     )
                     Text(
-                        text = "Order #${payment.orderNumber.removePrefix("#")} • Receipt ${payment.receiptNumber}",
-                        color = AdminNeonCyan,
+                        text = listOf(payment.orderNumber.ifBlank { payment.orderId }, payment.receiptNumber).filter { it.isNotBlank() }.joinToString(" · "),
+                        color = ElectricCyan,
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace
                     )
@@ -670,10 +674,7 @@ private fun AdminPaymentVerificationCard(
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "Customer: ${payment.customerName} (+91 ${payment.customerPhone})",
                     color = Color.White.copy(alpha = 0.85f),
@@ -686,18 +687,15 @@ private fun AdminPaymentVerificationCard(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "Method: ${payment.formattedMethodDisplay()}",
                     color = Color.White.copy(alpha = 0.75f),
                     fontSize = 12.sp
                 )
                 Text(
-                    text = "UTR: ${payment.transactionReference.ifBlank { "Not submitted" }}",
-                    color = if (payment.transactionReference.isNotBlank()) AdminNeonAmber else Color.White.copy(alpha = 0.5f),
+                    text = "UTR · ${payment.transactionReference.ifBlank { if (isHindi) "प्राप्त नहीं" else "Not submitted" }}",
+                    color = if (payment.transactionReference.isNotBlank()) StatusPendingAmber else Color.White.copy(alpha = 0.5f),
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
                 )
@@ -739,7 +737,7 @@ private fun AdminPaymentVerificationCard(
                             ""
                         )
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AdminNeonGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusVerifiedGreen, contentColor = Color.Black),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -748,7 +746,7 @@ private fun AdminPaymentVerificationCard(
                     Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (isHindi) "भुगतान सत्यापित (Paid)" else "Verify Paid",
+                        text = if (isHindi) "भुगतान सत्यापित करें" else "Verify payment",
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 12.sp
                     )
@@ -764,17 +762,17 @@ private fun AdminPaymentVerificationCard(
                             ""
                         )
                     },
-                    border = BorderStroke(1.dp, AdminNeonRed),
+                    border = BorderStroke(1.dp, StatusErrorRed),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .weight(0.8f)
                         .testTag("admin_reject_payment_btn_${payment.effectiveId}")
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = null, tint = AdminNeonRed, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Close, contentDescription = null, tint = StatusErrorRed, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (isHindi) "अस्वीकृत" else "Reject",
-                        color = AdminNeonRed,
+                        color = StatusErrorRed,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )
@@ -788,24 +786,24 @@ private fun AdminPaymentVerificationCard(
             ) {
                 OutlinedButton(
                     onClick = onDownloadPdf,
-                    border = BorderStroke(1.dp, AdminNeonCyan),
+                    border = BorderStroke(1.dp, ElectricCyan),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.Download, contentDescription = null, tint = AdminNeonCyan, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Download, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Receipt PDF", color = AdminNeonCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Receipt PDF", color = ElectricCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(
                     onClick = onSharePdf,
-                    border = BorderStroke(1.dp, AdminNeonCyan),
+                    border = BorderStroke(1.dp, ElectricCyan),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, tint = AdminNeonCyan, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Share, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Share", color = AdminNeonCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Share", color = ElectricCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(
@@ -822,7 +820,7 @@ private fun AdminPaymentVerificationCard(
 
             if (showRefundControls) {
                 Surface(
-                    color = AdminPayElevated,
+                    color = CharcoalElevated,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
