@@ -84,6 +84,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -247,7 +248,10 @@ fun ServiceDetailScreen(
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color(0xFF111B2C))
                     ) {
-                        ServiceCoverImagePreview(service, Modifier.fillMaxSize(), artworkScale = ContentScale.Fit)
+                        ServiceCoverImagePreview(
+                            service, Modifier.fillMaxSize(), artworkScale = ContentScale.Fit,
+                            placeholder = painterResource(legacyServiceCover(service.imageUrl.trim()) ?: defaultServiceCover(service))
+                        )
 
                     }
 

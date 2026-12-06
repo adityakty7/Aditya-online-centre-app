@@ -1939,36 +1939,7 @@ fun PaymentScreen5VerifyingPayment(
             }
         }
 
-        // Bottom Info Banner
-        item {
-            Surface(
-                color = Color(0xFF0A1936),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CharcoalCardBorder, RoundedCornerShape(12.dp))
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = null,
-                        tint = ElectricCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = if (isHindi) "इसमें कुछ सेकंड लग सकते हैं। कृपया ऐप बंद न करें।"
-                        else "This may take a few seconds.\nDo not close the app.",
-                        color = MutedSlate,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-        }
+
     }
 }
 
@@ -2973,7 +2944,10 @@ fun PaymentScreen10ReceiptOptions(
                             )
                         }
                         Text(
-                            text = "${if (isHindi) payment.parsedStatus.badgeTextHi else payment.parsedStatus.badgeTextEn} · ${payment.formattedDateTime()}",
+                            text = listOf(
+                                if (isHindi) payment.parsedStatus.badgeTextHi else payment.parsedStatus.badgeTextEn,
+                                payment.orderNumber.ifBlank { payment.orderId }
+                            ).filter { it.isNotBlank() }.joinToString(" · "),
                             color = MutedSlate,
                             fontSize = 12.sp
                         )
@@ -2982,7 +2956,14 @@ fun PaymentScreen10ReceiptOptions(
             }
         }
 
-        // 4 Receipt Action Rows (View Receipt, Download PDF, Share Receipt, Order Details)
+        item {
+            NeonGradientButton(
+                text = if (isHindi) "PDF डाउनलोड करें" else "Download PDF",
+                testTag = "payment_screen10_download_pdf_row",
+                showArrow = false,
+                onClick = onDownloadPdf
+            )
+        }
         item {
             NeonGlassCard {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -2991,13 +2972,6 @@ fun PaymentScreen10ReceiptOptions(
                         title = if (isHindi) "रसीद देखें" else "View Receipt",
                         testTag = "payment_screen10_view_receipt_row",
                         onClick = onViewReceipt
-                    )
-                    HorizontalDivider(color = CharcoalCardBorder)
-                    ReceiptOptionActionRow(
-                        icon = Icons.Default.Download,
-                        title = if (isHindi) "PDF डाउनलोड करें" else "Download PDF",
-                        testTag = "payment_screen10_download_pdf_row",
-                        onClick = onDownloadPdf
                     )
                     HorizontalDivider(color = CharcoalCardBorder)
                     ReceiptOptionActionRow(

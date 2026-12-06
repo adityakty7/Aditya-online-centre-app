@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
@@ -65,7 +66,8 @@ internal fun defaultServiceCover(service: ServiceItem): Int = when (service.id) 
 internal fun ServiceCoverImagePreview(
     service: ServiceItem,
     modifier: Modifier = Modifier,
-    artworkScale: ContentScale = ContentScale.Crop
+    artworkScale: ContentScale = ContentScale.Crop,
+    placeholder: Painter? = null
 ) {
     val url = service.imageUrl.trim()
     val preset = legacyServiceCover(url)
@@ -90,6 +92,7 @@ internal fun ServiceCoverImagePreview(
     val showCustomImage = customModel != null && !customImageFailed
     AsyncImage(
         model = if (showCustomImage) customModel else fallback,
+        placeholder = placeholder,
         contentDescription = null,
         modifier = modifier,
         onError = { if (showCustomImage) customImageFailed = true },
