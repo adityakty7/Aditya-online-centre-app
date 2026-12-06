@@ -1513,7 +1513,7 @@ data class CustomerDocument(
             val sdf = java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.US)
             sdf.format(ts.toDate())
         } else {
-            "31 Oct 2026, 09:41 AM"
+            "—"
         }
     }
 
@@ -1883,7 +1883,7 @@ data class PaymentRecord(
             val sdf = java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.US)
             sdf.format(ts.toDate())
         } else {
-            "31 Oct 2026, 09:41 AM"
+            "—"
         }
     }
 

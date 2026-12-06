@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.platform.LocalDensity
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -378,8 +379,9 @@ private fun CustomerOrderCard(
     onClick: () -> Unit
 ) {
     val statusColor = statusBadgeColor(order.status)
-    val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy • hh:mm a", Locale.US) }
-    val dateStr = order.createdAt?.toDate()?.let { dateFormatter.format(it) } ?: "Just now"
+    val locale = if (isHindi) Locale.forLanguageTag("hi-IN") else Locale.ENGLISH
+    val formatter = remember(locale) { SimpleDateFormat("d MMM yyyy, h:mm a", locale) }
+    val updated = (order.updatedAt ?: order.createdAt)?.toDate()?.let(formatter::format)
 
     Card(
         modifier = Modifier
@@ -395,276 +397,21 @@ private fun CustomerOrderCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Top Row: Order ID + Source Pill + Status Badge
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = order.orderNumber,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = NeonOrange,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = order.sourceChannel.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ElectricCyan,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-
-                Surface(
-                    color = statusColor.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.6f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        PulsingDotIndicator(color = statusColor, dotSize = 6.dp)
-                        Text(
-                            text = localizedOrderStatus(order.status, isHindi),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = statusColor,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
+            Text(order.serviceTitleSnapshot, style = MaterialTheme.typography.titleLarge)
+            Text(order.orderNumber, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Surface(shape = MaterialTheme.shapes.small, color = statusColor.copy(alpha = 0.12f)) {
+                Text(localizedOrderStatus(order.status, isHindi), modifier = Modifier.padding(8.dp),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
             }
-
-            // Middle: Service Name & Timestamp
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = order.serviceTitleSnapshot,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = dateStr,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            updated?.let {
+                Text(if (isHindi) "पिछला अपडेट · $it" else "Last updated · $it",
+                    style = MaterialTheme.typography.bodyMedium)
             }
-
-            // Visual 3-Stage Order Status Progression (Submitted -> In Progress -> Completed)
-            CompactOrderProgressionStrip(
-                status = order.status,
-                isHindi = isHindi
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
-
-            // Footer: Price + Payment Verification Status + View Arrow
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = "₹${order.priceSnapshot}",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = NeonOrange,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Surface(
-                        color = if (order.paymentStatus == "verified") {
-                            StatusVerifiedGreen.copy(alpha = 0.14f)
-                        } else {
-                            StatusPendingAmber.copy(alpha = 0.14f)
-                        },
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = localizedPaymentStatus(order.paymentStatus, isHindi),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (order.paymentStatus == "verified") StatusVerifiedGreen else StatusPendingAmber,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = if (isHindi) "ट्रैक करें" else "Details",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = NeonOrange,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = NeonOrange,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
+            HorizontalDivider()
+            Text("₹${order.priceSnapshot} · ${localizedPaymentStatus(order.paymentStatus, isHindi)}",
+                style = MaterialTheme.typography.titleSmall)
         }
-    }
-}
-
-@Composable
-private fun CompactOrderProgressionStrip(
-    status: String,
-    isHindi: Boolean
-) {
-    val canonical = OrderStatusType.fromKey(status)
-    if (canonical == OrderStatusType.CANCELLED || canonical == OrderStatusType.REJECTED) {
-        Surface(
-            color = StatusErrorRed.copy(alpha = 0.12f),
-            shape = RoundedCornerShape(10.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Cancel,
-                    contentDescription = null,
-                    tint = StatusErrorRed,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = if (canonical == OrderStatusType.REJECTED) {
-                        if (isHindi) "यह ऑर्डर अस्वीकृत (Rejected) है" else "Order Rejected"
-                    } else {
-                        if (isHindi) "यह ऑर्डर रद्द कर दिया गया है" else "Order Cancelled"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = StatusErrorRed
-                )
-            }
-        }
-        return
-    }
-
-    val activeStage = when (canonical) {
-        OrderStatusType.COMPLETED -> 3
-        OrderStatusType.ACCEPTED,
-        OrderStatusType.PROCESSING,
-        OrderStatusType.DOCUMENT_REQUIRED,
-        OrderStatusType.ON_HOLD -> 2
-        else -> 1
-    }
-
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            ProgressionStagePill(
-                label = if (isHindi) "1. प्राप्त" else "1. Submitted",
-                isDone = activeStage >= 1,
-                isActive = activeStage == 1
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 6.dp)
-                    .height(2.dp)
-                    .background(
-                        if (activeStage >= 2) NeonOrange else MaterialTheme.colorScheme.outline
-                    )
-            )
-            ProgressionStagePill(
-                label = if (isHindi) "2. प्रगति पर" else "2. In Progress",
-                isDone = activeStage >= 2,
-                isActive = activeStage == 2
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 6.dp)
-                    .height(2.dp)
-                    .background(
-                        if (activeStage >= 3) StatusVerifiedGreen else MaterialTheme.colorScheme.outline
-                    )
-            )
-            ProgressionStagePill(
-                label = if (isHindi) "3. पूर्ण" else "3. Completed",
-                isDone = activeStage >= 3,
-                isActive = activeStage == 3,
-                isFinal = true
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProgressionStagePill(
-    label: String,
-    isDone: Boolean,
-    isActive: Boolean,
-    isFinal: Boolean = false
-) {
-    val tintColor = when {
-        isFinal && isDone -> StatusVerifiedGreen
-        isActive -> NeonOrange
-        isDone -> StatusVerifiedGreen
-        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-    }
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(tintColor)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (isActive || isDone) FontWeight.Bold else FontWeight.Normal,
-            color = tintColor,
-            maxLines = 1,
-            softWrap = false
-        )
     }
 }
 
@@ -802,49 +549,14 @@ fun OrderDetailScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                val currentStepIndex = when (canonicalOrderStatus) {
-                    OrderStatusType.ORDER_RECEIVED -> 1
-                    OrderStatusType.ACCEPTED,
-                    OrderStatusType.DOCUMENT_REQUIRED,
-                    OrderStatusType.ON_HOLD -> 2
-                    OrderStatusType.PROCESSING -> 3
-                    OrderStatusType.COMPLETED -> 4
-                    OrderStatusType.REJECTED,
-                    OrderStatusType.CANCELLED -> 0
+                val nextStep = when (canonicalOrderStatus) {
+                    OrderStatusType.ORDER_RECEIVED -> if (isHindi) "सेंटर आवेदन की समीक्षा करेगा।" else "Next · The centre reviews your application."
+                    OrderStatusType.ACCEPTED, OrderStatusType.PROCESSING -> if (isHindi) "सेंटर आपका आवेदन तैयार करेगा।" else "Next · The centre processes your application."
+                    OrderStatusType.DOCUMENT_REQUIRED -> if (isHindi) "अपना माँगा गया दस्तावेज़ जोड़ें।" else "Your turn · Attach the requested document."
+                    OrderStatusType.ON_HOLD -> if (isHindi) "नीचे सेंटर का अपडेट देखें।" else "Check the centre’s latest update below."
+                    OrderStatusType.REJECTED, OrderStatusType.CANCELLED, OrderStatusType.COMPLETED -> null
                 }
-
-                TimelineStepRow(
-                    stepNumber = 1,
-                    title = if (isHindi) "आवेदन प्राप्त हुआ" else "Order Received (${order.sourceChannel.uppercase()})",
-                    subtitle = if (isHindi) "यूनिक आईडी: ${order.orderNumber}" else "Order ID: ${order.orderNumber}",
-                    isCompleted = currentStepIndex >= 1,
-                    isCurrent = currentStepIndex == 1
-                )
-                TimelineStepRow(
-                    stepNumber = 2,
-                    title = if (isHindi) "स्वीकृति, भुगतान और दस्तावेज़ जाँच" else "Acceptance, Payment & Document Check",
-                    subtitle = localizedPaymentStatus(order.paymentStatus, isHindi),
-                    isCompleted = order.paymentStatus == "verified" || currentStepIndex >= 3,
-                    isCurrent = currentStepIndex == 2
-                )
-                TimelineStepRow(
-                    stepNumber = 3,
-                    title = if (isHindi) "सेंटर पर कार्य प्रगति पर" else "Processing at Aditya Online Center",
-                    subtitle = if (isHindi) "कटेया डेस्क पर फॉर्म/पीडीएफ तैयार किया जा रहा है" else "Operator preparing your document/application",
-                    isCompleted = currentStepIndex >= 3,
-                    isCurrent = currentStepIndex == 3
-                )
-                TimelineStepRow(
-                    stepNumber = 4,
-                    title = if (isHindi) "पूर्ण एवं डाउनलोड हेतु तैयार" else "Completed & Document Delivered",
-                    subtitle = if (order.deliveryFileUrl.isNotBlank()) {
-                        if (isHindi) "तैयार दस्तावेज़ डाउनलोड के लिए उपलब्ध है" else "Final document link ready for download"
-                    } else {
-                        if (isHindi) "पूरा होने पर लिंक यहाँ दिखाई देगा" else "Download link appears here upon completion"
-                    },
-                    isCompleted = canonicalOrderStatus == OrderStatusType.COMPLETED,
-                    isCurrent = canonicalOrderStatus == OrderStatusType.COMPLETED
-                )
+                nextStep?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
             }
         }
 
@@ -1591,63 +1303,6 @@ fun OrderDetailScreen(
 }
 
 @Composable
-private fun TimelineStepRow(
-    stepNumber: Int,
-    title: String,
-    subtitle: String,
-    isCompleted: Boolean,
-    isCurrent: Boolean
-) {
-    val circleColor = when {
-        isCompleted -> StatusVerifiedGreen
-        isCurrent -> NeonOrange
-        else -> MaterialTheme.colorScheme.outline
-    }
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(circleColor),
-            contentAlignment = Alignment.Center
-        ) {
-            if (isCompleted) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    tint = Color.Black,
-                    modifier = Modifier.size(16.dp)
-                )
-            } else {
-                Text(
-                    text = stepNumber.toString(),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.Black
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
 fun ProfileAndHelpScreen(
     userProfile: UserProfile?,
     userEmail: String?,
@@ -2130,7 +1785,7 @@ fun ProfileAndHelpScreen(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isHindi) "ग्राहक खाता (Customer Account)" else "Customer Account",
+                                text = if (isHindi) "ग्राहक खाता" else "Customer Account",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
@@ -2383,18 +2038,18 @@ fun ProfileAndHelpScreen(
                         }
                     }
 
-                    // 5. 2x2 Preferences Grid inside the card (matching the reference image)
+                    Text(if (isHindi) "पसंद" else "Preferences", style = MaterialTheme.typography.titleMedium)
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("preferences_card")
                     ) {
-                        val useTwoColumns = maxWidth >= 310.dp
+                        val useTwoColumns = maxWidth >= 400.dp && LocalDensity.current.fontScale <= 1.2f
 
                         val appLanguageTile: @Composable (Modifier) -> Unit = { tileModifier ->
                             Surface(
                                 modifier = tileModifier
-                                    .height(64.dp)
+                                    .heightIn(min = 64.dp)
                                     .minimumInteractiveComponentSize()
                                     .bounceClick(scaleDown = 0.97f)
                                     .clickable(onClick = onToggleLanguage)
@@ -2405,7 +2060,7 @@ fun ProfileAndHelpScreen(
                             ) {
                                 Row(
                                     modifier = Modifier
-                                        .fillMaxSize()
+                                        .fillMaxWidth()
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -2435,16 +2090,12 @@ fun ProfileAndHelpScreen(
                                                 text = if (isHindi) "ऐप की भाषा" else "App Language",
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                color = Color.White
                                             )
                                             Text(
                                                 text = "हिंदी / English",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFF94A3B8),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                color = Color(0xFF94A3B8)
                                             )
                                         }
                                     }
@@ -2460,14 +2111,14 @@ fun ProfileAndHelpScreen(
 
                         val darkThemeTile: @Composable (Modifier) -> Unit = { tileModifier ->
                             Surface(
-                                modifier = tileModifier.height(64.dp),
+                                modifier = tileModifier.heightIn(min = 64.dp),
                                 color = Color(0xFF0A162E),
                                 shape = RoundedCornerShape(16.dp),
                                 border = BorderStroke(1.dp, LuminousPurple.copy(alpha = 0.38f))
                             ) {
                                 Row(
                                     modifier = Modifier
-                                        .fillMaxSize()
+                                        .fillMaxWidth()
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -2497,16 +2148,12 @@ fun ProfileAndHelpScreen(
                                                 text = if (isHindi) "डार्क थीम" else "Dark Theme",
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                color = Color.White
                                             )
                                             Text(
-                                                text = if (isDarkTheme) "Neon Blue & Purple" else "Daylight Blue",
+                                                text = if (isDarkTheme) "Refined Dark" else "Daylight Blue",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFF94A3B8),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                color = Color(0xFF94A3B8)
                                             )
                                         }
                                     }
@@ -2528,7 +2175,7 @@ fun ProfileAndHelpScreen(
                         val privacyDataTile: @Composable (Modifier) -> Unit = { tileModifier ->
                             Surface(
                                 modifier = tileModifier
-                                    .height(64.dp)
+                                    .heightIn(min = 64.dp)
                                     .minimumInteractiveComponentSize()
                                     .bounceClick(scaleDown = 0.97f)
                                     .clickable { showPrivacyDialog = true }
@@ -2539,7 +2186,7 @@ fun ProfileAndHelpScreen(
                             ) {
                                 Row(
                                     modifier = Modifier
-                                        .fillMaxSize()
+                                        .fillMaxWidth()
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -2569,16 +2216,12 @@ fun ProfileAndHelpScreen(
                                                 text = if (isHindi) "गोपनीयता और डेटा" else "Privacy & Data",
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                color = Color.White
                                             )
                                             Text(
                                                 text = if (isHindi) "गोपनीयता सेटिंग्स" else "Manage app privacy settings",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFF94A3B8),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                color = Color(0xFF94A3B8)
                                             )
                                         }
                                     }
@@ -2595,7 +2238,7 @@ fun ProfileAndHelpScreen(
                         val helpSupportTile: @Composable (Modifier) -> Unit = { tileModifier ->
                             Surface(
                                 modifier = tileModifier
-                                    .height(64.dp)
+                                    .heightIn(min = 64.dp)
                                     .minimumInteractiveComponentSize()
                                     .bounceClick(scaleDown = 0.97f)
                                     .clickable { showHelpSupportDialog = true }
@@ -2606,7 +2249,7 @@ fun ProfileAndHelpScreen(
                             ) {
                                 Row(
                                     modifier = Modifier
-                                        .fillMaxSize()
+                                        .fillMaxWidth()
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -2636,16 +2279,12 @@ fun ProfileAndHelpScreen(
                                                 text = if (isHindi) "सहायता और समर्थन" else "Help & Support",
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                color = Color.White
                                             )
                                             Text(
                                                 text = if (isHindi) "सामान्य प्रश्न, सहायता केंद्र" else "FAQs, Help Center",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFF94A3B8),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                color = Color(0xFF94A3B8)
                                             )
                                         }
                                     }
@@ -2686,7 +2325,7 @@ fun ProfileAndHelpScreen(
                         }
                     }
 
-                    // Quick Email Support action button
+                    Text(if (isHindi) "सहायता" else "Help", style = MaterialTheme.typography.titleMedium)
                     OutlinedButton(
                         onClick = {
                             val cleanEmail = contactConfig.email.trim().ifBlank { "adityakty77@gmail.com" }
@@ -2917,12 +2556,12 @@ private fun statusBadgeColor(status: String): Color = when (OrderStatusType.from
 
 private fun localizedOrderStatus(status: String, isHindi: Boolean): String {
     val st = OrderStatusType.fromKey(status)
-    return if (isHindi) st.labelHi else st.labelEn
+    return if (isHindi) st.labelHi.substringBefore(" (") else st.labelEn
 }
 
 private fun localizedPaymentStatus(paymentStatus: String, isHindi: Boolean): String = when (paymentStatus) {
-    "verified" -> if (isHindi) "भुगतान सत्यापित" else "Payment Verified"
+    "paid", "verified" -> if (isHindi) "भुगतान सत्यापित" else "Payment Verified"
     "pending_verification" -> if (isHindi) "UTR जाँच में" else "UTR Pending"
-    "rejected" -> if (isHindi) "भुगतान अस्वीकृत" else "Payment Rejected"
+    "failed", "rejected" -> if (isHindi) "भुगतान अस्वीकृत" else "Payment Rejected"
     else -> if (isHindi) "भुगतान शेष" else "Unpaid"
 }

@@ -1,5 +1,26 @@
 package com.example.ui.screens
 
+import com.example.ui.components.FuturisticGradientButton
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material.icons.filled.Info
+import com.example.ui.theme.FuturisticCardBorderBrush
+import com.example.ui.theme.BlueToPurpleGradientBrush
+import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.CrispWhite
+import com.example.ui.theme.StatusErrorRed
+import com.example.ui.theme.StatusPendingAmber
+import com.example.ui.theme.StatusVerifiedGreen
+import com.example.ui.theme.LuminousPurple
+import com.example.ui.theme.VividViolet
+import com.example.ui.theme.ElectricBlueBright
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.CharcoalCardBorder
+import com.example.ui.theme.CharcoalElevated
+import com.example.ui.theme.CharcoalSurface
+import com.example.ui.theme.MidnightNavy
+import com.example.ui.theme.ObsidianBlack
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -155,33 +176,8 @@ enum class DocumentUploadStep(val screenNumber: Int, val titleEn: String) {
 }
 
 // Neon midnight design palette matching the 10-screen reference artwork
-private val DocBgDeepNavy = Color(0xFF040915)
-private val DocBgMidnight = Color(0xFF071024)
-private val DocCardSurface = Color(0xFF0B162C)
-private val DocCardElevated = Color(0xFF101F3D)
-private val DocBorderSubtle = Color(0xFF1E325C)
-private val DocNeonCyan = Color(0xFF00E5FF)
-private val DocElectricBlue = Color(0xFF2563EB)
-private val DocBrightBlue = Color(0xFF38BDF8)
-private val DocNeonViolet = Color(0xFF8B5CF6)
-private val DocNeonPurple = Color(0xFFA855F7)
-private val DocVerifiedGreen = Color(0xFF10B981)
-private val DocPendingAmber = Color(0xFFF59E0B)
-private val DocDangerRed = Color(0xFFEF4444)
-private val DocTextWhite = Color(0xFFF8FAFC)
-private val DocTextSecondary = Color(0xFF94A3B8)
 
-private val NeonPrimaryButtonBrush = Brush.horizontalGradient(
-    colors = listOf(Color(0xFF00C6FF), Color(0xFF3B82F6), Color(0xFF9333EA))
-)
 
-private val NeonCardBorderBrush = Brush.linearGradient(
-    colors = listOf(
-        Color(0xFF38BDF8).copy(alpha = 0.65f),
-        Color(0xFF6366F1).copy(alpha = 0.35f),
-        Color(0xFFA855F7).copy(alpha = 0.55f)
-    )
-)
 
 @Composable
 fun DocumentUploadSystemRootScreen(
@@ -469,7 +465,7 @@ fun DocumentUploadSystemRootScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(DocBgDeepNavy, DocBgMidnight, DocBgDeepNavy)
+                    colors = listOf(ObsidianBlack, MidnightNavy, ObsidianBlack)
                 )
             )
             .testTag("document_upload_system_root")
@@ -777,9 +773,9 @@ fun DocumentUploadSystemRootScreen(
     if (docToDelete != null) {
         AlertDialog(
             onDismissRequest = { documentPendingDeletion = null },
-            containerColor = DocCardElevated,
-            titleContentColor = DocTextWhite,
-            textContentColor = DocTextSecondary,
+            containerColor = CharcoalElevated,
+            titleContentColor = CrispWhite,
+            textContentColor = MutedSlate,
             title = {
                 Text(
                     text = if (isHindi) "दस्तावेज़ हटाएं?" else "Delete Document?",
@@ -807,7 +803,7 @@ fun DocumentUploadSystemRootScreen(
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = DocDangerRed),
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusErrorRed),
                     modifier = Modifier.testTag("doc_delete_confirm_button")
                 ) {
                     Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
@@ -818,7 +814,7 @@ fun DocumentUploadSystemRootScreen(
                     onClick = { documentPendingDeletion = null },
                     modifier = Modifier.testTag("doc_delete_cancel_button")
                 ) {
-                    Text("Cancel", color = DocBrightBlue)
+                    Text("Cancel", color = ElectricBlueBright)
                 }
             }
         )
@@ -918,7 +914,7 @@ private fun Screen1MyDocumentsHome(
                         .clip(RoundedCornerShape(10.dp))
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(DocNeonCyan, DocElectricBlue, DocNeonPurple)
+                                colors = listOf(ElectricCyan, ElectricBlue, LuminousPurple)
                             )
                         ),
                     contentAlignment = Alignment.Center
@@ -933,13 +929,13 @@ private fun Screen1MyDocumentsHome(
                 Column {
                     Text(
                         text = "Aditya Online Center",
-                        color = DocTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
                     Text(
                         text = "Your Digital Service Partner",
-                        color = DocTextSecondary,
+                        color = MutedSlate,
                         fontSize = 11.sp
                     )
                 }
@@ -954,14 +950,14 @@ private fun Screen1MyDocumentsHome(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(DocCardSurface)
-                        .border(1.dp, DocBorderSubtle, CircleShape)
+                        .background(CharcoalSurface)
+                        .border(1.dp, CharcoalCardBorder, CircleShape)
                         .testTag("doc_toggle_list_view_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.List,
                         contentDescription = "Switch to List View",
-                        tint = DocBrightBlue,
+                        tint = ElectricBlueBright,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -970,13 +966,13 @@ private fun Screen1MyDocumentsHome(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(DocCardSurface)
-                        .border(1.dp, DocBorderSubtle, CircleShape)
+                        .background(CharcoalSurface)
+                        .border(1.dp, CharcoalCardBorder, CircleShape)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Notifications,
                         contentDescription = "Notifications",
-                        tint = DocTextWhite,
+                        tint = CrispWhite,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -985,9 +981,9 @@ private fun Screen1MyDocumentsHome(
 
         if (attachToOrderNumber.isNotBlank()) {
             Surface(
-                color = DocElectricBlue.copy(alpha = 0.18f),
+                color = ElectricBlue.copy(alpha = 0.18f),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, DocNeonCyan.copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.6f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -998,11 +994,11 @@ private fun Screen1MyDocumentsHome(
                     Icon(
                         imageVector = Icons.Default.Description,
                         contentDescription = null,
-                        tint = DocNeonCyan
+                        tint = ElectricCyan
                     )
                     Text(
                         text = "Select a document for Order $attachToOrderNumber",
-                        color = DocTextWhite,
+                        color = CrispWhite,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1018,8 +1014,9 @@ private fun Screen1MyDocumentsHome(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isHindi) "मेरे दस्तावेज़ (My Documents)" else "My Documents",
-                    color = DocTextWhite,
+                    text = if (isHindi) "मेरे दस्तावेज़" else "My Documents",
+                    modifier = Modifier.weight(1f),
+                    color = CrispWhite,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 24.sp
                 )
@@ -1029,7 +1026,7 @@ private fun Screen1MyDocumentsHome(
                 ) {
                     Text(
                         text = if (isHindi) "सूची देखें" else "List View",
-                        color = DocNeonCyan,
+                        color = ElectricCyan,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1041,7 +1038,7 @@ private fun Screen1MyDocumentsHome(
                 } else {
                     "Upload and manage your important documents for faster service."
                 },
-                color = DocTextSecondary,
+                color = MutedSlate,
                 fontSize = 13.sp,
                 lineHeight = 18.sp
             )
@@ -1061,7 +1058,8 @@ private fun Screen1MyDocumentsHome(
         )
 
         // 2-Column Grid of Document Cards matching Screen 1
-        val chunkedRows = slotItems.chunked(2)
+        val columns = if (LocalDensity.current.fontScale > 1.25f || LocalConfiguration.current.screenWidthDp < 360) 1 else 2
+        val chunkedRows = slotItems.chunked(columns)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             for (rowItems in chunkedRows) {
                 Row(
@@ -1076,6 +1074,7 @@ private fun Screen1MyDocumentsHome(
                             "doc_grid_slot_${slot.typeSpec.key}"
                         }
                         MyDocumentGridCard(
+                            isHindi = isHindi,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag(cardTag),
@@ -1090,7 +1089,7 @@ private fun Screen1MyDocumentsHome(
                             }
                         )
                     }
-                    if (rowItems.size == 1) {
+                    if (rowItems.size < columns) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
@@ -1111,25 +1110,46 @@ private fun Screen1MyDocumentsHome(
 }
 
 @Composable
+private fun DocumentDeliveryLabel(document: CustomerDocument?, isHindi: Boolean) {
+    val sent = document != null && DocumentStorageManager.hasPrivateUpload(document)
+    val status = document?.verificationEnum
+    val (label, color) = when {
+        document == null -> (if (isHindi) "फ़ाइल नहीं जोड़ी" else "No file added") to MutedSlate
+        !sent -> (if (isHindi) "फ़ोन पर सेव है · भेजा नहीं गया" else "On this phone · Not sent") to StatusPendingAmber
+        status == DocumentVerificationStatus.VERIFIED -> (if (isHindi) "सत्यापित" else "Verified") to StatusVerifiedGreen
+        status == DocumentVerificationStatus.REJECTED -> (if (isHindi) "अस्वीकृत" else "Rejected") to StatusErrorRed
+        else -> (if (isHindi) "भेजा गया · जाँच लंबित" else "Sent · Awaiting review") to ElectricCyan
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(when {
+            !sent -> Icons.Default.Description
+            status == DocumentVerificationStatus.VERIFIED -> Icons.Default.CheckCircle
+            else -> Icons.Default.Info
+        }, null, tint = color, modifier = Modifier.size(16.dp))
+        Text(label, color = color, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
 private fun MyDocumentGridCard(
+    isHindi: Boolean,
     modifier: Modifier = Modifier,
     spec: UploadDocumentTypeSpec,
     uploadedDoc: CustomerDocument?,
     onClick: () -> Unit
 ) {
     val isUploaded = uploadedDoc != null
-    val statusEnum = uploadedDoc?.takeIf(DocumentStorageManager::hasPrivateUpload)?.verificationEnum
     val borderBrush = if (isUploaded) {
-        NeonCardBorderBrush
+        FuturisticCardBorderBrush
     } else {
-        Brush.linearGradient(listOf(DocBorderSubtle, DocBorderSubtle.copy(alpha = 0.5f)))
+        Brush.linearGradient(listOf(CharcoalCardBorder, CharcoalCardBorder.copy(alpha = 0.5f)))
     }
 
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
-        color = DocCardSurface,
+        color = CharcoalSurface,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.2.dp, borderBrush)
     ) {
@@ -1151,43 +1171,14 @@ private fun MyDocumentGridCard(
             ) {
                 Text(
                     text = uploadedDoc?.documentName ?: spec.shortLabel,
-                    color = DocTextWhite,
+                    color = CrispWhite,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                if (uploadedDoc != null && statusEnum != null) {
-                    val statusColor = when (statusEnum) {
-                        DocumentVerificationStatus.VERIFIED -> DocVerifiedGreen
-                        DocumentVerificationStatus.PENDING -> DocPendingAmber
-                        DocumentVerificationStatus.REJECTED -> DocDangerRed
-                        DocumentVerificationStatus.NOT_UPLOADED -> DocTextSecondary
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "1 file •",
-                            color = DocTextSecondary,
-                            fontSize = 11.sp
-                        )
-                        Text(
-                            text = statusEnum.labelEn,
-                            color = statusColor,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                } else {
-                    Text(
-                        text = if (uploadedDoc != null) "Saved here · Not sent" else "Not uploaded",
-                        color = DocTextSecondary.copy(alpha = 0.75f),
-                        fontSize = 11.sp
-                    )
-                }
+                DocumentDeliveryLabel(uploadedDoc, isHindi)
             }
         }
     }
@@ -1203,14 +1194,14 @@ private fun UploadNewDocumentDashedCard(
         modifier = modifier
             .height(96.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(DocCardSurface.copy(alpha = 0.65f))
+            .background(CharcoalSurface.copy(alpha = 0.65f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRoundRect(
                 brush = Brush.horizontalGradient(
-                    colors = listOf(DocNeonCyan, DocElectricBlue, DocNeonViolet)
+                    colors = listOf(ElectricCyan, ElectricBlue, VividViolet)
                 ),
                 style = Stroke(
                     width = 2.dp.toPx(),
@@ -1226,12 +1217,12 @@ private fun UploadNewDocumentDashedCard(
             Icon(
                 imageVector = Icons.Default.Add,
                 contentDescription = "Upload New Document",
-                tint = DocTextWhite,
+                tint = CrispWhite,
                 modifier = Modifier.size(28.dp)
             )
             Text(
                 text = if (isHindi) "नया दस्तावेज़ अपलोड करें (Upload New Document)" else "Upload New Document",
-                color = DocTextWhite,
+                color = CrispWhite,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp
             )
@@ -1266,7 +1257,7 @@ private fun Screen2SelectDocumentType(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = if (isHindi) "दस्तावेज़ का प्रकार चुनें" else "Select Document Type",
-                color = DocTextWhite,
+                color = CrispWhite,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 20.sp
             )
@@ -1276,7 +1267,7 @@ private fun Screen2SelectDocumentType(
                 } else {
                     "Choose the document category you want to upload"
                 },
-                color = DocTextSecondary,
+                color = MutedSlate,
                 fontSize = 13.sp
             )
         }
@@ -1293,9 +1284,9 @@ private fun Screen2SelectDocumentType(
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { onSelectType(spec) }
                         .testTag("doc_type_row_${spec.key}"),
-                    color = DocCardSurface,
+                    color = CharcoalSurface,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, NeonCardBorderBrush)
+                    border = BorderStroke(1.dp, FuturisticCardBorderBrush)
                 ) {
                     Row(
                         modifier = Modifier
@@ -1314,20 +1305,20 @@ private fun Screen2SelectDocumentType(
                         ) {
                             Text(
                                 text = if (isHindi) "${spec.titleEn} (${spec.titleHi})" else spec.titleEn,
-                                color = DocTextWhite,
+                                color = CrispWhite,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp
                             )
                             Text(
                                 text = spec.categorySubtitle,
-                                color = DocTextSecondary,
+                                color = MutedSlate,
                                 fontSize = 12.sp
                             )
                         }
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = "Select ${spec.titleEn}",
-                            tint = DocTextSecondary
+                            tint = MutedSlate
                         )
                     }
                 }
@@ -1371,7 +1362,7 @@ private fun Screen3ChooseFileCapture(
                 .fillMaxWidth()
                 .height(176.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(DocCardSurface.copy(alpha = 0.85f))
+                .background(CharcoalSurface.copy(alpha = 0.85f))
 
                 .testTag("doc_choose_file_box"),
             contentAlignment = Alignment.Center
@@ -1379,7 +1370,7 @@ private fun Screen3ChooseFileCapture(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawRoundRect(
                     brush = Brush.horizontalGradient(
-                        colors = listOf(DocNeonCyan, DocElectricBlue, DocBrightBlue)
+                        colors = listOf(ElectricCyan, ElectricBlue, ElectricBlueBright)
                     ),
                     style = Stroke(
                         width = 2.dp.toPx(),
@@ -1396,18 +1387,18 @@ private fun Screen3ChooseFileCapture(
                 Icon(
                     imageVector = Icons.Default.CloudUpload,
                     contentDescription = "Choose File or Take Photo",
-                    tint = DocNeonCyan,
+                    tint = ElectricCyan,
                     modifier = Modifier.size(54.dp)
                 )
                 Text(
                     text = if (isHindi) "फ़ाइल चुनें या फ़ोटो लें" else "Choose File or Take Photo",
-                    color = DocTextWhite,
+                    color = CrispWhite,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp
                 )
                 Text(
                     text = "PDF, JPG, JPEG, PNG (Max 5 MB)",
-                    color = DocTextSecondary,
+                    color = MutedSlate,
                     fontSize = 12.sp
                 )
             }
@@ -1425,9 +1416,9 @@ private fun Screen3ChooseFileCapture(
                     .clip(RoundedCornerShape(16.dp))
                     .clickable(onClick = onLaunchCamera)
                     .testTag("doc_camera_button"),
-                color = DocCardSurface,
+                color = CharcoalSurface,
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.2.dp, DocNeonCyan.copy(alpha = 0.6f))
+                border = BorderStroke(1.2.dp, ElectricCyan.copy(alpha = 0.6f))
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize(),
@@ -1437,13 +1428,13 @@ private fun Screen3ChooseFileCapture(
                     Icon(
                         imageVector = Icons.Default.CameraAlt,
                         contentDescription = "Camera",
-                        tint = DocNeonCyan,
+                        tint = ElectricCyan,
                         modifier = Modifier.size(32.dp)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = if (isHindi) "कैमरा (Camera)" else "Camera",
-                        color = DocTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
@@ -1457,9 +1448,9 @@ private fun Screen3ChooseFileCapture(
                     .clip(RoundedCornerShape(16.dp))
                     .clickable(onClick = onLaunchGallery)
                     .testTag("doc_gallery_button"),
-                color = DocCardSurface,
+                color = CharcoalSurface,
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.2.dp, DocNeonCyan.copy(alpha = 0.6f))
+                border = BorderStroke(1.2.dp, ElectricCyan.copy(alpha = 0.6f))
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize(),
@@ -1469,13 +1460,13 @@ private fun Screen3ChooseFileCapture(
                     Icon(
                         imageVector = Icons.Default.Image,
                         contentDescription = "Gallery",
-                        tint = DocNeonCyan,
+                        tint = ElectricCyan,
                         modifier = Modifier.size(32.dp)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = if (isHindi) "गैलरी (Gallery)" else "Gallery",
-                        color = DocTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
@@ -1495,18 +1486,18 @@ private fun Screen3ChooseFileCapture(
                     .height(48.dp)
                     .testTag("doc_pdf_picker_button"),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, DocBrightBlue.copy(alpha = 0.65f))
+                border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.65f))
             ) {
                 Icon(
                     imageVector = Icons.Default.PictureAsPdf,
                     contentDescription = null,
-                    tint = DocNeonCyan,
+                    tint = ElectricCyan,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Pick PDF / File",
-                    color = DocTextWhite,
+                    color = CrispWhite,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1517,9 +1508,9 @@ private fun Screen3ChooseFileCapture(
 
         if (!validationError.isNullOrBlank()) {
             Surface(
-                color = DocDangerRed.copy(alpha = 0.16f),
+                color = StatusErrorRed.copy(alpha = 0.16f),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, DocDangerRed),
+                border = BorderStroke(1.dp, StatusErrorRed),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("doc_file_validation_error")
@@ -1532,7 +1523,7 @@ private fun Screen3ChooseFileCapture(
                     Icon(
                         imageVector = Icons.Default.WarningAmber,
                         contentDescription = null,
-                        tint = DocDangerRed
+                        tint = StatusErrorRed
                     )
                     Text(
                         text = validationError,
@@ -1552,7 +1543,7 @@ private fun Screen3ChooseFileCapture(
         ) {
             Text(
                 text = if (isHindi) "बेहतर फ़ोटो के लिए सुझाव" else "Tips for better image",
-                color = DocTextWhite,
+                color = CrispWhite,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp
             )
@@ -1571,12 +1562,12 @@ private fun Screen3ChooseFileCapture(
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = null,
-                        tint = DocVerifiedGreen,
+                        tint = StatusVerifiedGreen,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = tip,
-                        color = DocTextSecondary,
+                        color = MutedSlate,
                         fontSize = 13.sp
                     )
                 }
@@ -1626,7 +1617,7 @@ private fun Screen4PreviewAndEdit(
                 .height(235.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xFF1A2744))
-                .border(1.5.dp, NeonCardBorderBrush, RoundedCornerShape(18.dp))
+                .border(1.5.dp, FuturisticCardBorderBrush, RoundedCornerShape(18.dp))
                 .testTag("doc_preview_container"),
             contentAlignment = Alignment.Center
         ) {
@@ -1648,7 +1639,7 @@ private fun Screen4PreviewAndEdit(
                     .testTag("doc_floating_crop_button"),
                 color = Color(0xFF0A1224).copy(alpha = 0.85f),
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, DocBorderSubtle)
+                border = BorderStroke(1.dp, CharcoalCardBorder)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1658,12 +1649,12 @@ private fun Screen4PreviewAndEdit(
                     Icon(
                         imageVector = Icons.Default.Crop,
                         contentDescription = "Crop",
-                        tint = DocTextWhite,
+                        tint = CrispWhite,
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = if (isCropped) "Cropped" else "Crop",
-                        color = DocTextWhite,
+                        color = CrispWhite,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1679,7 +1670,7 @@ private fun Screen4PreviewAndEdit(
         ) {
             Text(
                 text = "${selectedFile.fileName} • ${selectedFile.formattedSize()} • ${selectedFile.fileFormat}",
-                color = DocTextSecondary,
+                color = MutedSlate,
                 fontSize = 12.sp
             )
             TextButton(
@@ -1688,7 +1679,7 @@ private fun Screen4PreviewAndEdit(
             ) {
                 Text(
                     text = if (isHindi) "फ़ाइल बदलें" else "Replace File",
-                    color = DocNeonCyan,
+                    color = ElectricCyan,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1758,25 +1749,25 @@ private fun PreviewCircularToolButton(
                 .clip(CircleShape)
                 .clickable(onClick = onClick)
                 .testTag(testTag),
-            color = if (isActive) DocElectricBlue.copy(alpha = 0.3f) else DocCardSurface,
+            color = if (isActive) ElectricBlue.copy(alpha = 0.3f) else CharcoalSurface,
             shape = CircleShape,
             border = BorderStroke(
                 width = 1.2.dp,
-                color = if (isActive) DocNeonCyan else DocBorderSubtle
+                color = if (isActive) ElectricCyan else CharcoalCardBorder
             )
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = if (isActive) DocNeonCyan else DocTextWhite,
+                    tint = if (isActive) ElectricCyan else CrispWhite,
                     modifier = Modifier.size(24.dp)
                 )
             }
         }
         Text(
             text = label,
-            color = if (isActive) DocNeonCyan else DocTextSecondary,
+            color = if (isActive) ElectricCyan else MutedSlate,
             fontSize = 12.sp,
             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
         )
@@ -1831,7 +1822,7 @@ private fun Screen5DocumentDetailsForm(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = if (isHindi) "दस्तावेज़ का नाम (Document Name)" else "Document Name",
-                color = DocTextSecondary,
+                color = MutedSlate,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -1839,14 +1830,14 @@ private fun Screen5DocumentDetailsForm(
                 value = documentName,
                 onValueChange = onDocumentNameChange,
                 singleLine = true,
-                placeholder = { Text("e.g. Aadhaar Card", color = DocTextSecondary) },
+                placeholder = { Text("e.g. Aadhaar Card", color = MutedSlate) },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = DocCardSurface,
-                    unfocusedContainerColor = DocCardSurface,
-                    focusedBorderColor = DocNeonCyan,
-                    unfocusedBorderColor = DocElectricBlue.copy(alpha = 0.65f),
-                    focusedTextColor = DocTextWhite,
-                    unfocusedTextColor = DocTextWhite
+                    focusedContainerColor = CharcoalSurface,
+                    unfocusedContainerColor = CharcoalSurface,
+                    focusedBorderColor = ElectricCyan,
+                    unfocusedBorderColor = ElectricBlue.copy(alpha = 0.65f),
+                    focusedTextColor = CrispWhite,
+                    unfocusedTextColor = CrispWhite
                 ),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
@@ -1859,7 +1850,7 @@ private fun Screen5DocumentDetailsForm(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = if (isHindi) "दस्तावेज़ श्रेणी (Document Category)" else "Document Category",
-                color = DocTextSecondary,
+                color = MutedSlate,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -1871,9 +1862,9 @@ private fun Screen5DocumentDetailsForm(
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { categoryDropdownExpanded = true }
                         .testTag("doc_category_selector"),
-                    color = DocCardSurface,
+                    color = CharcoalSurface,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, DocElectricBlue.copy(alpha = 0.65f))
+                    border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.65f))
                 ) {
                     Row(
                         modifier = Modifier
@@ -1884,14 +1875,14 @@ private fun Screen5DocumentDetailsForm(
                     ) {
                         Text(
                             text = categoryLabel,
-                            color = DocTextWhite,
+                            color = CrispWhite,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
                             contentDescription = "Select Category",
-                            tint = DocTextSecondary
+                            tint = MutedSlate
                         )
                     }
                 }
@@ -1899,14 +1890,14 @@ private fun Screen5DocumentDetailsForm(
                 DropdownMenu(
                     expanded = categoryDropdownExpanded,
                     onDismissRequest = { categoryDropdownExpanded = false },
-                    modifier = Modifier.background(DocCardElevated)
+                    modifier = Modifier.background(CharcoalElevated)
                 ) {
                     categoryOptions.forEach { (key, label) ->
                         DropdownMenuItem(
                             text = {
                                 Text(
                                     text = label,
-                                    color = if (key == categoryKey) DocNeonCyan else DocTextWhite,
+                                    color = if (key == categoryKey) ElectricCyan else CrispWhite,
                                     fontWeight = if (key == categoryKey) FontWeight.Bold else FontWeight.Normal
                                 )
                             },
@@ -1924,7 +1915,7 @@ private fun Screen5DocumentDetailsForm(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = if (isHindi) "समाप्ति तिथि (वैकल्पिक)" else "Expiry Date (Optional)",
-                color = DocTextSecondary,
+                color = MutedSlate,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -1932,23 +1923,23 @@ private fun Screen5DocumentDetailsForm(
                 value = expiryDate,
                 onValueChange = onExpiryDateChange,
                 singleLine = true,
-                placeholder = { Text("Select date", color = DocTextSecondary) },
+                placeholder = { Text("Select date", color = MutedSlate) },
                 trailingIcon = {
                     IconButton(onClick = onOpenDatePicker) {
                         Icon(
                             imageVector = Icons.Default.CalendarMonth,
                             contentDescription = "Pick Expiry Date",
-                            tint = DocTextSecondary
+                            tint = MutedSlate
                         )
                     }
                 },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = DocCardSurface,
-                    unfocusedContainerColor = DocCardSurface,
-                    focusedBorderColor = DocNeonCyan,
-                    unfocusedBorderColor = DocBorderSubtle,
-                    focusedTextColor = DocTextWhite,
-                    unfocusedTextColor = DocTextWhite
+                    focusedContainerColor = CharcoalSurface,
+                    unfocusedContainerColor = CharcoalSurface,
+                    focusedBorderColor = ElectricCyan,
+                    unfocusedBorderColor = CharcoalCardBorder,
+                    focusedTextColor = CrispWhite,
+                    unfocusedTextColor = CrispWhite
                 ),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
@@ -1960,9 +1951,9 @@ private fun Screen5DocumentDetailsForm(
         // Field 4: Use for future orders Toggle Switch Card matching Screen 5 reference
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = DocCardSurface,
+            color = CharcoalSurface,
             shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, DocBorderSubtle)
+            border = BorderStroke(1.dp, CharcoalCardBorder)
         ) {
             Row(
                 modifier = Modifier
@@ -1979,7 +1970,7 @@ private fun Screen5DocumentDetailsForm(
                 ) {
                     Text(
                         text = if (isHindi) "भविष्य के ऑर्डर के लिए उपयोग करें" else "Use for future orders",
-                        color = DocTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
@@ -1989,7 +1980,7 @@ private fun Screen5DocumentDetailsForm(
                         } else {
                             "This document can be used automatically when required for services."
                         },
-                        color = DocTextSecondary,
+                        color = MutedSlate,
                         fontSize = 12.sp,
                         lineHeight = 16.sp
                     )
@@ -1999,9 +1990,9 @@ private fun Screen5DocumentDetailsForm(
                     onCheckedChange = onUseForFutureOrdersChange,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
-                        checkedTrackColor = DocBrightBlue,
-                        uncheckedThumbColor = DocTextSecondary,
-                        uncheckedTrackColor = DocBgDeepNavy
+                        checkedTrackColor = ElectricBlueBright,
+                        uncheckedThumbColor = MutedSlate,
+                        uncheckedTrackColor = ObsidianBlack
                     ),
                     modifier = Modifier.testTag("doc_future_orders_switch")
                 )
@@ -2056,9 +2047,9 @@ private fun Screen6ReviewAndUpload(
         // Summary Card with Document Thumbnail + File & Size matching Screen 6 reference
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = DocCardSurface,
+            color = CharcoalSurface,
             shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.2.dp, NeonCardBorderBrush)
+            border = BorderStroke(1.2.dp, FuturisticCardBorderBrush)
         ) {
             Column(
                 modifier = Modifier
@@ -2077,7 +2068,7 @@ private fun Screen6ReviewAndUpload(
                             .height(68.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF1A2744))
-                            .border(1.dp, DocBorderSubtle, RoundedCornerShape(10.dp)),
+                            .border(1.dp, CharcoalCardBorder, RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         DocumentMiniatureIllustration(
@@ -2089,40 +2080,40 @@ private fun Screen6ReviewAndUpload(
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             text = documentName,
-                            color = DocTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 17.sp
                         )
                         Text(
                             text = categoryLabel,
-                            color = DocTextSecondary,
+                            color = MutedSlate,
                             fontSize = 13.sp
                         )
                         Text(
                             text = "File: ${selectedFile.fileName}",
-                            color = DocTextSecondary,
+                            color = MutedSlate,
                             fontSize = 12.sp
                         )
                         Text(
                             text = "Size: ${selectedFile.formattedSize()}",
-                            color = DocTextSecondary,
+                            color = MutedSlate,
                             fontSize = 12.sp
                         )
                     }
                 }
 
-                HorizontalDivider(color = DocBorderSubtle.copy(alpha = 0.6f))
+                HorizontalDivider(color = CharcoalCardBorder.copy(alpha = 0.6f))
 
                 // Metadata Key-Value Rows matching Screen 6 reference
                 ReviewSummaryRow(label = "Document Name", value = documentName)
-                HorizontalDivider(color = DocBorderSubtle.copy(alpha = 0.4f))
+                HorizontalDivider(color = CharcoalCardBorder.copy(alpha = 0.4f))
                 ReviewSummaryRow(label = "Category", value = categoryLabel)
-                HorizontalDivider(color = DocBorderSubtle.copy(alpha = 0.4f))
+                HorizontalDivider(color = CharcoalCardBorder.copy(alpha = 0.4f))
                 ReviewSummaryRow(
                     label = "Expiry Date",
                     value = expiryDate.ifBlank { "Not added" }
                 )
-                HorizontalDivider(color = DocBorderSubtle.copy(alpha = 0.4f))
+                HorizontalDivider(color = CharcoalCardBorder.copy(alpha = 0.4f))
                 ReviewSummaryRow(
                     label = "Use for future orders",
                     value = if (useForFutureOrders) "Yes" else "No"
@@ -2132,9 +2123,9 @@ private fun Screen6ReviewAndUpload(
 
         if (!errorMessage.isNullOrBlank()) {
             Surface(
-                color = DocDangerRed.copy(alpha = 0.16f),
+                color = StatusErrorRed.copy(alpha = 0.16f),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, DocDangerRed),
+                border = BorderStroke(1.dp, StatusErrorRed),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -2160,18 +2151,18 @@ private fun Screen6ReviewAndUpload(
                     .height(52.dp)
                     .testTag("doc_review_back_button"),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, DocBorderSubtle)
+                border = BorderStroke(1.dp, CharcoalCardBorder)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = null,
-                    tint = DocTextWhite,
+                    tint = CrispWhite,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Back",
-                    color = DocTextWhite,
+                    color = CrispWhite,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -2181,7 +2172,7 @@ private fun Screen6ReviewAndUpload(
                     .weight(1f)
                     .heightIn(min = 52.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(NeonPrimaryButtonBrush)
+                    .background(BlueToPurpleGradientBrush)
                     .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onConfirmUpload)
                     .testTag("doc_confirm_upload_button"),
                 contentAlignment = Alignment.Center
@@ -2217,12 +2208,12 @@ private fun ReviewSummaryRow(label: String, value: String) {
     ) {
         Text(
             text = label,
-            color = DocTextSecondary,
+            color = MutedSlate,
             fontSize = 13.sp
         )
         Text(
             text = value,
-            color = DocTextWhite,
+            color = CrispWhite,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -2255,55 +2246,13 @@ private fun Screen8UploadSuccess(
     ) {
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Glowing Green Checkmark with Celebratory Confetti Particles matching Screen 8 reference
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(160.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                // Subtle outer emerald glow rings
-                drawCircle(
-                    color = DocVerifiedGreen.copy(alpha = 0.12f),
-                    radius = 68.dp.toPx(),
-                    center = center
-                )
-                drawCircle(
-                    color = DocVerifiedGreen.copy(alpha = 0.24f),
-                    radius = 50.dp.toPx(),
-                    center = center
-                )
-                // Celebratory confetti dots
-                val confettiSpecs = listOf(
-                    Triple(Offset(center.x - 110f, center.y - 70f), DocNeonCyan, 5.dp.toPx()),
-                    Triple(Offset(center.x + 115f, center.y - 60f), DocPendingAmber, 5.dp.toPx()),
-                    Triple(Offset(center.x - 85f, center.y + 55f), DocNeonPurple, 4.dp.toPx()),
-                    Triple(Offset(center.x + 95f, center.y + 50f), DocDangerRed, 4.dp.toPx()),
-                    Triple(Offset(center.x - 50f, center.y - 95f), DocVerifiedGreen, 4.dp.toPx()),
-                    Triple(Offset(center.x + 60f, center.y - 90f), DocBrightBlue, 5.dp.toPx())
-                )
-                confettiSpecs.forEach { (pos, color, radius) ->
-                    drawCircle(color = color, radius = radius, center = pos)
-                }
-            }
-
-            Surface(
-                modifier = Modifier.size(78.dp),
-                shape = CircleShape,
-                color = DocVerifiedGreen.copy(alpha = 0.25f),
-                border = BorderStroke(3.dp, DocVerifiedGreen)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = DocVerifiedGreen,
-                        modifier = Modifier.size(42.dp)
-                    )
-                }
-            }
+        val stateColor = if (sent) ElectricCyan else StatusPendingAmber
+        Surface(shape = CircleShape, color = stateColor.copy(alpha = 0.14f)) {
+            Icon(
+                imageVector = if (sent) Icons.Default.CloudUpload else Icons.Default.Description,
+                contentDescription = null, tint = stateColor,
+                modifier = Modifier.padding(16.dp).size(32.dp)
+            )
         }
 
         Column(
@@ -2314,7 +2263,7 @@ private fun Screen8UploadSuccess(
                 text = if (sent) {
                     if (isHindi) "दस्तावेज़ भेजा गया" else "Document uploaded"
                 } else if (isHindi) "फ़ोन पर सेव है" else "Saved on this phone",
-                color = DocTextWhite,
+                color = CrispWhite,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 24.sp
             )
@@ -2323,7 +2272,7 @@ private fun Screen8UploadSuccess(
                     if (isHindi) "सत्यापन लंबित" else "Verification pending"
                 } else if (isHindi) "फ़ोन पर सेव है, भेजा नहीं गया।" else "Saved on this phone, not sent.",
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = DocTextSecondary,
+                color = MutedSlate,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center
             )
@@ -2332,9 +2281,9 @@ private fun Screen8UploadSuccess(
         // Uploaded Document Summary Card matching Screen 8 reference
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = DocCardSurface,
+            color = CharcoalSurface,
             shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.2.dp, NeonCardBorderBrush)
+            border = BorderStroke(1.2.dp, FuturisticCardBorderBrush)
         ) {
             Row(
                 modifier = Modifier
@@ -2359,18 +2308,18 @@ private fun Screen8UploadSuccess(
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = uploadedDocument.documentName,
-                        color = DocTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
                     )
                     Text(
                         text = uploadedDocument.categoryLabel,
-                        color = DocTextSecondary,
+                        color = MutedSlate,
                         fontSize = 12.sp
                     )
                     Text(
-                        text = if (sent) uploadedDocument.fileName else if (isHindi) "भेजा नहीं गया" else "Not sent",
-                        color = DocTextSecondary,
+                        text = uploadedDocument.fileName,
+                        color = MutedSlate,
                         fontSize = 11.sp
                     )
                 }
@@ -2403,11 +2352,11 @@ private fun Screen8UploadSuccess(
                 .height(52.dp)
                 .testTag("doc_success_upload_another_button"),
             shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.2.dp, DocBrightBlue.copy(alpha = 0.6f))
+            border = BorderStroke(1.2.dp, ElectricBlueBright.copy(alpha = 0.6f))
         ) {
             Text(
                 text = if (isHindi) "दूसरा दस्तावेज़ अपलोड करें (Upload Another)" else "Upload Another",
-                color = DocTextWhite,
+                color = CrispWhite,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp
             )
@@ -2423,7 +2372,7 @@ private fun Screen8UploadSuccess(
                 } else {
                     "Back to My Documents"
                 },
-                color = DocNeonCyan,
+                color = ElectricCyan,
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -2488,8 +2437,8 @@ private fun Screen9MyDocumentsList(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = if (isHindi) "मेरे दस्तावेज़ (My Documents)" else "My Documents",
-                color = DocTextWhite,
+                text = if (isHindi) "मेरे दस्तावेज़" else "My Documents",
+                color = CrispWhite,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 24.sp
             )
@@ -2498,14 +2447,14 @@ private fun Screen9MyDocumentsList(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(DocCardSurface)
-                    .border(1.dp, DocBorderSubtle, CircleShape)
+                    .background(CharcoalSurface)
+                    .border(1.dp, CharcoalCardBorder, CircleShape)
                     .testTag("doc_toggle_grid_view_button")
             ) {
                 Icon(
                     imageVector = Icons.Default.GridView,
                     contentDescription = "Switch to Grid View",
-                    tint = DocNeonCyan,
+                    tint = ElectricCyan,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -2532,6 +2481,7 @@ private fun Screen9MyDocumentsList(
                 key = { it.uploadedDocument?.id ?: "slot_${it.typeSpec.key}" }
             ) { slot ->
                 DocumentListRowCard(
+                    isHindi = isHindi,
                     spec = slot.typeSpec,
                     uploadedDoc = slot.uploadedDocument,
                     onView = {
@@ -2568,6 +2518,7 @@ private fun Screen9MyDocumentsList(
 
 @Composable
 private fun DocumentListRowCard(
+    isHindi: Boolean,
     spec: UploadDocumentTypeSpec,
     uploadedDoc: CustomerDocument?,
     onView: () -> Unit,
@@ -2575,7 +2526,6 @@ private fun DocumentListRowCard(
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val statusEnum = uploadedDoc?.takeIf(DocumentStorageManager::hasPrivateUpload)?.verificationEnum
 
     Surface(
         modifier = Modifier
@@ -2583,9 +2533,9 @@ private fun DocumentListRowCard(
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onView)
             .testTag("doc_list_row_${spec.key}"),
-        color = DocCardSurface,
+        color = CharcoalSurface,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, if (uploadedDoc != null) NeonCardBorderBrush else Brush.linearGradient(listOf(DocBorderSubtle, DocBorderSubtle)))
+        border = BorderStroke(1.dp, if (uploadedDoc != null) FuturisticCardBorderBrush else Brush.linearGradient(listOf(CharcoalCardBorder, CharcoalCardBorder)))
     ) {
         Row(
             modifier = Modifier
@@ -2605,113 +2555,51 @@ private fun DocumentListRowCard(
             ) {
                 Text(
                     text = uploadedDoc?.documentName ?: spec.shortLabel,
-                    color = DocTextWhite,
+                    color = CrispWhite,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
                 )
-                if (uploadedDoc != null && statusEnum != null) {
-                    val statusColor = when (statusEnum) {
-                        DocumentVerificationStatus.VERIFIED -> DocVerifiedGreen
-                        DocumentVerificationStatus.PENDING -> DocPendingAmber
-                        DocumentVerificationStatus.REJECTED -> DocDangerRed
-                        DocumentVerificationStatus.NOT_UPLOADED -> DocTextSecondary
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "1 file •",
-                            color = DocTextSecondary,
-                            fontSize = 12.sp
-                        )
-                        Text(
-                            text = statusEnum.labelEn,
-                            color = statusColor,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                } else {
-                    Text(
-                        text = if (uploadedDoc != null) "Saved here · Not sent" else "Not uploaded",
-                        color = DocTextSecondary,
-                        fontSize = 12.sp
-                    )
+                uploadedDoc?.fileName?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = MutedSlate, style = MaterialTheme.typography.bodyMedium)
                 }
-            }
-
-            // Status Badge Icon on Right matching Screen 9 reference
-            if (uploadedDoc != null && statusEnum == DocumentVerificationStatus.VERIFIED) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(DocVerifiedGreen),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Verified",
-                        tint = Color.White,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (statusEnum == DocumentVerificationStatus.REJECTED) DocDangerRed.copy(alpha = 0.25f)
-                            else DocPendingAmber.copy(alpha = 0.25f)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = statusEnum?.labelEn ?: "Not uploaded",
-                        tint = if (statusEnum == DocumentVerificationStatus.REJECTED) DocDangerRed else DocPendingAmber,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
+                DocumentDeliveryLabel(uploadedDoc, isHindi)
             }
 
             Box {
                 IconButton(
                     onClick = { menuExpanded = true },
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(48.dp)
                         .testTag("doc_list_menu_${spec.key}")
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
                         contentDescription = "More options",
-                        tint = DocTextSecondary
+                        tint = MutedSlate
                     )
                 }
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    modifier = Modifier.background(DocCardElevated)
+                    modifier = Modifier.background(CharcoalElevated)
                 ) {
                     if (uploadedDoc != null) {
                         DropdownMenuItem(
-                            text = { Text("View Document", color = DocTextWhite) },
+                            text = { Text(if (isHindi) "फ़ाइल देखें" else "View Document", color = CrispWhite) },
                             onClick = {
                                 menuExpanded = false
                                 onView()
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Replace Document", color = DocNeonCyan) },
+                            text = { Text(if (isHindi) "फ़ाइल बदलें" else "Replace Document", color = ElectricCyan) },
                             onClick = {
                                 menuExpanded = false
                                 onReplace()
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Delete Document", color = DocDangerRed) },
+                            text = { Text(if (isHindi) "फ़ाइल हटाएँ" else "Delete Document", color = StatusErrorRed) },
                             onClick = {
                                 menuExpanded = false
                                 onDelete()
@@ -2719,7 +2607,7 @@ private fun DocumentListRowCard(
                         )
                     } else {
                         DropdownMenuItem(
-                            text = { Text("Upload Now", color = DocNeonCyan) },
+                            text = { Text(if (isHindi) "फ़ाइल भेजें" else "Upload Now", color = ElectricCyan) },
                             onClick = {
                                 menuExpanded = false
                                 onReplace()
@@ -2752,7 +2640,6 @@ private fun Screen10DocumentDetailsOptions(
     onAdminVerifyOrReject: (statusKey: String, remarks: String) -> Unit
 ) {
     var adminRemarksInput by remember(document.id) { mutableStateOf(document.adminRemarks) }
-    val statusEnum = document.verificationEnum
     val uploaded = DocumentStorageManager.hasPrivateUpload(document)
 
     Column(
@@ -2772,9 +2659,9 @@ private fun Screen10DocumentDetailsOptions(
         // Detailed Document Summary Card matching Screen 10 reference
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = DocCardSurface,
+            color = CharcoalSurface,
             shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.2.dp, NeonCardBorderBrush)
+            border = BorderStroke(1.2.dp, FuturisticCardBorderBrush)
         ) {
             Row(
                 modifier = Modifier
@@ -2789,7 +2676,7 @@ private fun Screen10DocumentDetailsOptions(
                         .height(74.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xFF1A2744))
-                        .border(1.dp, DocBorderSubtle, RoundedCornerShape(12.dp)),
+                        .border(1.dp, CharcoalCardBorder, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     DocumentMiniatureIllustration(
@@ -2804,69 +2691,39 @@ private fun Screen10DocumentDetailsOptions(
                 ) {
                     Text(
                         text = document.documentName,
-                        color = DocTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 18.sp
                     )
                     Text(
                         text = document.categoryLabel,
-                        color = DocTextSecondary,
+                        color = MutedSlate,
                         fontSize = 13.sp
                     )
                     Text(
                         text = "Saved on ${document.formattedUploadedDate().substringBefore(",")}",
-                        color = DocTextSecondary,
+                        color = MutedSlate,
                         fontSize = 12.sp
                     )
                     Text(
                         text = "${document.formattedFileSize()} • ${document.fileFormat.uppercase()}",
-                        color = DocTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
                     )
 
                     Spacer(modifier = Modifier.height(2.dp))
 
-                    // Verification Badge Pill matching Screen 10 reference
-                    val badgeColor = when (statusEnum) {
-                        DocumentVerificationStatus.VERIFIED -> DocVerifiedGreen
-                        DocumentVerificationStatus.PENDING -> DocPendingAmber
-                        DocumentVerificationStatus.REJECTED -> DocDangerRed
-                        DocumentVerificationStatus.NOT_UPLOADED -> DocTextSecondary
-                    }
-                    Surface(
-                        color = badgeColor.copy(alpha = 0.2f),
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.65f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = badgeColor,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = statusEnum.labelEn,
-                                color = badgeColor,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                    DocumentDeliveryLabel(document, isHindi)
                 }
             }
         }
 
         if (document.adminRemarks.isNotBlank()) {
             Surface(
-                color = DocCardElevated,
+                color = CharcoalElevated,
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, DocBorderSubtle),
+                border = BorderStroke(1.dp, CharcoalCardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -2875,13 +2732,13 @@ private fun Screen10DocumentDetailsOptions(
                 ) {
                     Text(
                         text = "Admin Verification Note:",
-                        color = DocNeonCyan,
+                        color = ElectricCyan,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = document.adminRemarks,
-                        color = DocTextWhite,
+                        color = CrispWhite,
                         fontSize = 13.sp
                     )
                 }
@@ -2890,9 +2747,9 @@ private fun Screen10DocumentDetailsOptions(
 
         if (document.attachedOrderNumbers.isNotEmpty()) {
             Surface(
-                color = DocCardSurface,
+                color = CharcoalSurface,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, DocBorderSubtle),
+                border = BorderStroke(1.dp, CharcoalCardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -2901,7 +2758,7 @@ private fun Screen10DocumentDetailsOptions(
                 ) {
                     Text(
                         text = "Attached to Orders:",
-                        color = DocTextSecondary,
+                        color = MutedSlate,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -2911,13 +2768,13 @@ private fun Screen10DocumentDetailsOptions(
                     ) {
                         document.attachedOrderNumbers.forEach { ordNum ->
                             Surface(
-                                color = DocElectricBlue.copy(alpha = 0.2f),
+                                color = ElectricBlue.copy(alpha = 0.2f),
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, DocBrightBlue.copy(alpha = 0.5f))
+                                border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.5f))
                             ) {
                                 Text(
                                     text = ordNum,
-                                    color = DocNeonCyan,
+                                    color = ElectricCyan,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -2932,32 +2789,32 @@ private fun Screen10DocumentDetailsOptions(
         // Action Options List Card matching Screen 10 reference
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = DocCardSurface,
+            color = CharcoalSurface,
             shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, DocBorderSubtle)
+            border = BorderStroke(1.dp, CharcoalCardBorder)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 DocumentOptionActionRow(
                     icon = Icons.Default.Visibility,
                     label = if (isHindi) "दस्तावेज़ देखें (View Document)" else "View Document",
-                    tint = DocTextWhite,
+                    tint = CrispWhite,
                     onClick = onViewDocument,
                     testTag = "doc_action_view"
                 )
-                HorizontalDivider(color = DocBorderSubtle.copy(alpha = 0.5f))
+                HorizontalDivider(color = CharcoalCardBorder.copy(alpha = 0.5f))
                 DocumentOptionActionRow(
                     icon = Icons.Default.Download,
                     label = if (isHindi) "डाउनलोड करें (Download)" else "Download",
-                    tint = DocTextWhite,
+                    tint = CrispWhite,
                     onClick = onDownloadDocument,
                     testTag = "doc_action_download"
                 )
-                HorizontalDivider(color = DocBorderSubtle.copy(alpha = 0.5f))
+                HorizontalDivider(color = CharcoalCardBorder.copy(alpha = 0.5f))
                 if (!uploaded && document.localFilePath.isNotBlank()) {
                     DocumentOptionActionRow(
                         icon = Icons.Default.CloudUpload,
                         label = if (isHindi) "फ़ोन पर सेव है · फिर भेजें" else "Saved on this phone · Retry sending",
-                        tint = DocTextWhite,
+                        tint = CrispWhite,
                         onClick = onRetrySend,
                         testTag = "doc_action_retry_send"
                     )
@@ -2965,19 +2822,19 @@ private fun Screen10DocumentDetailsOptions(
                 DocumentOptionActionRow(
                     icon = Icons.Default.FindReplace,
                     label = if (isHindi) "दस्तावेज़ बदलें (Replace Document)" else "Replace Document",
-                    tint = DocTextWhite,
+                    tint = CrispWhite,
                     onClick = onReplaceDocument,
                     testTag = "doc_action_replace"
                 )
-                HorizontalDivider(color = DocBorderSubtle.copy(alpha = 0.5f))
+                HorizontalDivider(color = CharcoalCardBorder.copy(alpha = 0.5f))
                 DocumentOptionActionRow(
                     icon = Icons.Default.Share,
                     label = if (isHindi) "शेयर करें (Share)" else "Share",
-                    tint = DocTextWhite,
+                    tint = CrispWhite,
                     onClick = onShareDocument,
                     testTag = "doc_action_share"
                 )
-                HorizontalDivider(color = DocBorderSubtle.copy(alpha = 0.5f))
+                HorizontalDivider(color = CharcoalCardBorder.copy(alpha = 0.5f))
                 DocumentOptionActionRow(
                     icon = Icons.Default.DeleteOutline,
                     label = if (isHindi) "दस्तावेज़ हटाएं (Delete Document)" else "Delete Document",
@@ -2992,9 +2849,9 @@ private fun Screen10DocumentDetailsOptions(
         if (isAdmin && uploaded) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = DocCardElevated,
+                color = CharcoalElevated,
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, DocNeonCyan.copy(alpha = 0.5f))
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.5f))
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -3002,7 +2859,7 @@ private fun Screen10DocumentDetailsOptions(
                 ) {
                     Text(
                         text = "Admin Document Verification",
-                        color = DocNeonCyan,
+                        color = ElectricCyan,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
@@ -3010,14 +2867,14 @@ private fun Screen10DocumentDetailsOptions(
                         value = adminRemarksInput,
                         onValueChange = { adminRemarksInput = it },
                         singleLine = true,
-                        placeholder = { Text("Verification note or rejection reason...", color = DocTextSecondary) },
+                        placeholder = { Text("Verification note or rejection reason...", color = MutedSlate) },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = DocCardSurface,
-                            unfocusedContainerColor = DocCardSurface,
-                            focusedBorderColor = DocNeonCyan,
-                            unfocusedBorderColor = DocBorderSubtle,
-                            focusedTextColor = DocTextWhite,
-                            unfocusedTextColor = DocTextWhite
+                            focusedContainerColor = CharcoalSurface,
+                            unfocusedContainerColor = CharcoalSurface,
+                            focusedBorderColor = ElectricCyan,
+                            unfocusedBorderColor = CharcoalCardBorder,
+                            focusedTextColor = CrispWhite,
+                            unfocusedTextColor = CrispWhite
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -3034,7 +2891,7 @@ private fun Screen10DocumentDetailsOptions(
                                     adminRemarksInput.ifBlank { "Verified by Aditya Online Center Admin" }
                                 )
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = DocVerifiedGreen),
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusVerifiedGreen),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("doc_admin_verify_button")
@@ -3048,12 +2905,12 @@ private fun Screen10DocumentDetailsOptions(
                                     adminRemarksInput.ifBlank { "Please re-upload a clearer copy." }
                                 )
                             },
-                            border = BorderStroke(1.dp, DocDangerRed),
+                            border = BorderStroke(1.dp, StatusErrorRed),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("doc_admin_reject_button")
                         ) {
-                            Text("Reject", color = DocDangerRed, fontWeight = FontWeight.Bold)
+                            Text("Reject", color = StatusErrorRed, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -3114,20 +2971,20 @@ private fun DocumentWizardTopBar(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(DocCardSurface)
-                .border(1.dp, DocBorderSubtle, CircleShape)
+                .background(CharcoalSurface)
+                .border(1.dp, CharcoalCardBorder, CircleShape)
                 .testTag(backButtonTestTag)
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Back",
-                tint = DocTextWhite,
+                tint = CrispWhite,
                 modifier = Modifier.size(20.dp)
             )
         }
         Text(
             text = title,
-            color = DocTextWhite,
+            color = CrispWhite,
             fontWeight = FontWeight.Bold,
             fontSize = 18.sp,
             maxLines = 1,
@@ -3175,16 +3032,16 @@ fun DocumentUploadStepper(
                             .clip(CircleShape)
                             .background(
                                 when {
-                                    isCompleted -> Brush.linearGradient(listOf(DocNeonCyan, DocElectricBlue))
-                                    isCurrent -> Brush.linearGradient(listOf(DocElectricBlue, DocNeonViolet))
-                                    else -> Brush.linearGradient(listOf(DocCardSurface, DocCardSurface))
+                                    isCompleted -> Brush.linearGradient(listOf(ElectricCyan, ElectricBlue))
+                                    isCurrent -> Brush.linearGradient(listOf(ElectricBlue, VividViolet))
+                                    else -> Brush.linearGradient(listOf(CharcoalSurface, CharcoalSurface))
                                 }
                             )
                             .border(
                                 width = 1.5.dp,
                                 color = when {
-                                    isCompleted || isCurrent -> DocNeonCyan
-                                    else -> DocBorderSubtle
+                                    isCompleted || isCurrent -> ElectricCyan
+                                    else -> CharcoalCardBorder
                                 },
                                 shape = CircleShape
                             ),
@@ -3200,7 +3057,7 @@ fun DocumentUploadStepper(
                         } else {
                             Text(
                                 text = stepNum.toString(),
-                                color = if (isCurrent) Color.White else DocTextSecondary,
+                                color = if (isCurrent) Color.White else MutedSlate,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
@@ -3210,9 +3067,9 @@ fun DocumentUploadStepper(
                     Text(
                         text = stepLabel,
                         color = when {
-                            isCurrent -> DocTextWhite
-                            isCompleted -> DocNeonCyan
-                            else -> DocTextSecondary
+                            isCurrent -> CrispWhite
+                            isCompleted -> ElectricCyan
+                            else -> MutedSlate
                         },
                         fontWeight = if (isCurrent || isCompleted) FontWeight.Bold else FontWeight.Normal,
                         fontSize = 11.sp
@@ -3227,7 +3084,7 @@ fun DocumentUploadStepper(
                             .padding(bottom = 18.dp, start = 4.dp, end = 4.dp)
                             .height(2.dp)
                             .background(
-                                if (connectorActive) DocNeonCyan else DocBorderSubtle
+                                if (connectorActive) ElectricCyan else CharcoalCardBorder
                             )
                     )
                 }
@@ -3250,7 +3107,7 @@ private fun DocumentNeonSearchBar(
             Icon(
                 imageVector = Icons.Default.Search,
                 contentDescription = "Search",
-                tint = DocTextSecondary
+                tint = MutedSlate
             )
         },
         trailingIcon = {
@@ -3259,7 +3116,7 @@ private fun DocumentNeonSearchBar(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Clear search",
-                        tint = DocTextSecondary
+                        tint = MutedSlate
                     )
                 }
             }
@@ -3267,17 +3124,17 @@ private fun DocumentNeonSearchBar(
         placeholder = {
             Text(
                 text = "Search document...",
-                color = DocTextSecondary,
+                color = MutedSlate,
                 fontSize = 14.sp
             )
         },
         colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = DocCardSurface,
-            unfocusedContainerColor = DocCardSurface,
-            focusedBorderColor = DocNeonCyan,
-            unfocusedBorderColor = DocElectricBlue.copy(alpha = 0.55f),
-            focusedTextColor = DocTextWhite,
-            unfocusedTextColor = DocTextWhite
+            focusedContainerColor = CharcoalSurface,
+            unfocusedContainerColor = CharcoalSurface,
+            focusedBorderColor = ElectricCyan,
+            unfocusedBorderColor = ElectricBlue.copy(alpha = 0.55f),
+            focusedTextColor = CrispWhite,
+            unfocusedTextColor = CrispWhite
         ),
         shape = RoundedCornerShape(26.dp),
         modifier = Modifier
@@ -3310,16 +3167,16 @@ private fun DocumentCategoryFilterBar(
                     .clip(RoundedCornerShape(20.dp))
                     .clickable { onSelectCategoryKey(cat.key) }
                     .testTag("doc_filter_chip_${cat.key}"),
-                color = if (isSelected) DocBrightBlue else DocCardSurface,
+                color = if (isSelected) ElectricBlueBright else CharcoalSurface,
                 shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (isSelected) DocNeonCyan else DocBorderSubtle
+                    color = if (isSelected) ElectricCyan else CharcoalCardBorder
                 )
             ) {
                 Text(
                     text = cat.labelEn,
-                    color = if (isSelected) Color(0xFF031024) else DocTextSecondary,
+                    color = if (isSelected) Color(0xFF031024) else MutedSlate,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -3336,32 +3193,15 @@ private fun NeonGradientPrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .height(52.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(NeonPrimaryButtonBrush)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+    FuturisticGradientButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 52.dp),
+        cornerRadius = 14.dp
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = text,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
-            )
-            if (showForwardArrow) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+        Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (showForwardArrow) {
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -3861,9 +3701,9 @@ private fun FullDocumentViewerDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
                 .testTag("doc_full_preview_dialog"),
-            color = DocCardElevated,
+            color = CharcoalElevated,
             shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.5.dp, NeonCardBorderBrush)
+            border = BorderStroke(1.5.dp, FuturisticCardBorderBrush)
         ) {
             Column(
                 modifier = Modifier
@@ -3880,13 +3720,13 @@ private fun FullDocumentViewerDialog(
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = document.documentName,
-                            color = DocTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 18.sp
                         )
                         Text(
                             text = "${document.categoryLabel} • ${document.formattedFileSize()} • ${document.fileFormat}",
-                            color = DocTextSecondary,
+                            color = MutedSlate,
                             fontSize = 12.sp
                         )
                     }
@@ -3894,7 +3734,7 @@ private fun FullDocumentViewerDialog(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close Preview",
-                            tint = DocTextWhite
+                            tint = CrispWhite
                         )
                     }
                 }
@@ -3904,8 +3744,8 @@ private fun FullDocumentViewerDialog(
                         .fillMaxWidth()
                         .height(220.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(DocBgDeepNavy)
-                        .border(1.dp, DocBorderSubtle, RoundedCornerShape(14.dp)),
+                        .background(ObsidianBlack)
+                        .border(1.dp, CharcoalCardBorder, RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     val image = preview?.bitmap
@@ -3919,7 +3759,7 @@ private fun FullDocumentViewerDialog(
                                 .padding(8.dp)
                         )
                     } else {
-                        Text(if (loading) "Opening document…" else "Document unavailable", color = DocTextWhite)
+                        Text(if (loading) "Opening document…" else "Document unavailable", color = CrispWhite)
                     }
                 }
 
@@ -3933,7 +3773,7 @@ private fun FullDocumentViewerDialog(
                         OutlinedButton(onClick = { pageIndex-- }, enabled = !loading && pageIndex > 0) {
                             Text("Previous")
                         }
-                        Text("Page ${pageIndex + 1} of $pageCount", color = DocTextWhite)
+                        Text("Page ${pageIndex + 1} of $pageCount", color = CrispWhite)
                         OutlinedButton(onClick = { pageIndex++ }, enabled = !loading && pageIndex < pageCount - 1) {
                             Text("Next")
                         }
@@ -3943,18 +3783,18 @@ private fun FullDocumentViewerDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = "File: ${document.fileName}",
-                        color = DocTextSecondary,
+                        color = MutedSlate,
                         fontSize = 12.sp
                     )
                     Text(
                         text = if (DocumentStorageManager.hasPrivateUpload(document)) "Verification: ${document.verificationEnum.labelEn}" else "Saved on this phone, not sent",
-                        color = DocTextSecondary,
+                        color = MutedSlate,
                         fontSize = 12.sp
                     )
                     if (document.expiryDate.isNotBlank()) {
                         Text(
                             text = "Expiry Date: ${document.expiryDate}",
-                            color = DocTextSecondary,
+                            color = MutedSlate,
                             fontSize = 12.sp
                         )
                     }
@@ -3990,9 +3830,9 @@ private fun ExpiryDateQuickPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = DocCardElevated,
-        titleContentColor = DocTextWhite,
-        textContentColor = DocTextSecondary,
+        containerColor = CharcoalElevated,
+        titleContentColor = CrispWhite,
+        textContentColor = MutedSlate,
         title = {
             Text("Select Document Expiry Date", fontWeight = FontWeight.Bold)
         },
@@ -4002,31 +3842,31 @@ private fun ExpiryDateQuickPickerDialog(
                     value = customDate,
                     onValueChange = { customDate = it },
                     singleLine = true,
-                    placeholder = { Text("DD MMM YYYY (e.g. 31 Dec 2028)", color = DocTextSecondary) },
+                    placeholder = { Text("DD MMM YYYY (e.g. 31 Dec 2028)", color = MutedSlate) },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = DocCardSurface,
-                        unfocusedContainerColor = DocCardSurface,
-                        focusedBorderColor = DocNeonCyan,
-                        unfocusedBorderColor = DocBorderSubtle,
-                        focusedTextColor = DocTextWhite,
-                        unfocusedTextColor = DocTextWhite
+                        focusedContainerColor = CharcoalSurface,
+                        unfocusedContainerColor = CharcoalSurface,
+                        focusedBorderColor = ElectricCyan,
+                        unfocusedBorderColor = CharcoalCardBorder,
+                        focusedTextColor = CrispWhite,
+                        unfocusedTextColor = CrispWhite
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Quick Select:", color = DocTextSecondary, fontSize = 12.sp)
+                Text("Quick Select:", color = MutedSlate, fontSize = 12.sp)
                 presetDates.forEach { preset ->
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onSelectDate(preset) },
-                        color = DocCardSurface,
+                        color = CharcoalSurface,
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, DocBorderSubtle)
+                        border = BorderStroke(1.dp, CharcoalCardBorder)
                     ) {
                         Text(
                             text = preset,
-                            color = DocTextWhite,
+                            color = CrispWhite,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
@@ -4037,14 +3877,14 @@ private fun ExpiryDateQuickPickerDialog(
         confirmButton = {
             Button(
                 onClick = { onSelectDate(customDate.trim()) },
-                colors = ButtonDefaults.buttonColors(containerColor = DocElectricBlue)
+                colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue)
             ) {
                 Text("Apply", color = Color.White)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = DocBrightBlue)
+                Text("Cancel", color = ElectricBlueBright)
             }
         }
     )

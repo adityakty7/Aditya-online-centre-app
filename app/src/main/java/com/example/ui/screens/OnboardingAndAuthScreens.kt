@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -684,54 +686,6 @@ fun AuthScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Cinematic Welcome Hero Showcase with Floating Luminous Icons & Get Started Button
-                StaggeredEntranceItem(index = 0) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(containerColor = glassCardContainerColor(alpha = 0.80f)),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            brush = glassSpecularBorderBrush(ElectricCyan, VividViolet)
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CinematicWelcomeHeroOrb(isHindi = isHindi, compact = true)
-
-                            FuturisticGradientButton(
-                                onClick = {
-                                    coroutineScope.launch {
-                                        scrollState.animateScrollTo(scrollState.maxValue)
-                                    }
-                                },
-                                cornerRadius = 50.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("welcome_get_started_button")
-                            ) {
-                                Text(
-                                    text = if (isHindi) "शुरू करें (Get Started)" else "Get Started",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
                 // Main Clean Public Login Card
                 StaggeredEntranceItem(index = 1) {
                     Card(
@@ -755,7 +709,7 @@ fun AuthScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = if (isHindi) "स्वागत है • लॉग इन करें" else "Welcome • Sign In",
+                                    text = if (isHindi) "लॉग इन करें" else "Sign in",
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -790,7 +744,7 @@ fun AuthScreen(
                                         .weight(1f)
                                         .minimumInteractiveComponentSize()
                                         .bounceClick()
-                                        .clickable {
+                                        .selectable(selected = selectedLoginTab == 0, role = Role.Tab) {
                                             selectedLoginTab = 0
                                             errorMessage = null
                                         }
@@ -830,7 +784,7 @@ fun AuthScreen(
                                         .weight(1f)
                                         .minimumInteractiveComponentSize()
                                         .bounceClick()
-                                        .clickable {
+                                        .selectable(selected = selectedLoginTab == 1, role = Role.Tab) {
                                             selectedLoginTab = 1
                                             errorMessage = null
                                         }
@@ -849,7 +803,7 @@ fun AuthScreen(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = if (isHindi) "मोबाइल नंबर" else "Mobile (+91)",
+                                            text = if (isHindi) "मोबाइल नंबर" else "Phone",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = if (selectedLoginTab == 1) LuminousPurple else MaterialTheme.colorScheme.onSurface,
@@ -985,6 +939,7 @@ fun AuthScreen(
 
                                 OutlinedTextField(
                                     value = mobilePhoneInput,
+                                    readOnly = verificationId != null || isMobileLoading,
                                     onValueChange = { input ->
                                         mobilePhoneInput = input.filter { it.isDigit() }.take(10)
                                         errorMessage = null
@@ -1083,9 +1038,9 @@ fun AuthScreen(
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = if (verificationId == null) {
-                                                if (isHindi) "ओटीपी प्राप्त करें (Send OTP)" else "Send OTP"
+                                                if (isHindi) "OTP भेजें" else "Send OTP"
                                             } else {
-                                                if (isHindi) "ओटीपी फिर से भेजें (Resend OTP)" else "Resend OTP"
+                                                if (isHindi) "OTP फिर भेजें" else "Resend OTP"
                                             },
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.ExtraBold
@@ -1099,6 +1054,15 @@ fun AuthScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
+                                        TextButton(
+                                            enabled = !isMobileLoading,
+                                            onClick = {
+                                                verificationId = null
+                                                otpCodeInput = ""
+                                                otpSentSuccessMessage = null
+                                                errorMessage = null
+                                            }
+                                        ) { Text(if (isHindi) "मोबाइल नंबर बदलें" else "Change phone number") }
                                         if (otpSentSuccessMessage != null) {
                                             Surface(
                                                 color = StatusVerifiedGreen.copy(alpha = 0.14f),

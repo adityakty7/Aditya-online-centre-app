@@ -167,45 +167,34 @@ fun FuturisticGradientButton(
         BlueToPurpleGradientBrush
     }
 
+    val shape = RoundedCornerShape(cornerRadius)
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(cornerRadius),
+        shape = shape,
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
             contentColor = Color.White,
             disabledContainerColor = Color.Transparent,
             disabledContentColor = Color.White.copy(alpha = 0.5f)
         ),
-        contentPadding = PaddingValues(0.dp),
+        contentPadding = contentPadding,
         modifier = modifier
             .minimumInteractiveComponentSize()
             .bounceClick()
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(brush, shape = RoundedCornerShape(cornerRadius))
-                .border(
-                    width = 1.dp,
-                    brush = Brush.horizontalGradient(
-                        listOf(
-                            ElectricCyan.copy(alpha = if (enabled) 0.65f else 0.2f),
-                            LuminousPurple.copy(alpha = if (enabled) 0.55f else 0.2f)
-                        )
-                    ),
-                    shape = RoundedCornerShape(cornerRadius)
-                )
-                .padding(contentPadding),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                content = content
-            )
-        }
-    }
+            .background(brush, shape)
+            .border(
+                width = 1.dp,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        ElectricCyan.copy(alpha = if (enabled) 0.65f else 0.2f),
+                        LuminousPurple.copy(alpha = if (enabled) 0.55f else 0.2f)
+                    )
+                ),
+                shape = shape
+            ),
+        content = content
+    )
 }
 
 @Composable

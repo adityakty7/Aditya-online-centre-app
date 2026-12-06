@@ -1,5 +1,16 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.CrispWhite
+import com.example.ui.theme.StatusErrorRed
+import com.example.ui.theme.StatusPendingAmber
+import com.example.ui.theme.StatusVerifiedGreen
+import com.example.ui.theme.LuminousPurple
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.CharcoalElevated
+import com.example.ui.theme.CharcoalSurface
+import com.example.ui.theme.ObsidianBlack
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -90,17 +101,6 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.UUID
 
-private val NotifNavyBg = Color(0xFF060B1E)
-private val NotifCardBg = Color(0xFF0B1536)
-private val NotifCardElevated = Color(0xFF101F4C)
-private val NotifElectricBlue = Color(0xFF2563EB)
-private val NotifCyan = Color(0xFF22D3EE)
-private val NotifViolet = Color(0xFFA855F7)
-private val NotifEmerald = Color(0xFF10B981)
-private val NotifAmber = Color(0xFFF59E0B)
-private val NotifRose = Color(0xFFF43F5E)
-private val NotifTextWhite = Color(0xFFF8FAFC)
-private val NotifTextMuted = Color(0xFF94A3B8)
 
 private fun formatCampaignTimestamp(ts: Timestamp?): String {
     if (ts == null) return "Just now"
@@ -122,16 +122,16 @@ fun FirstLaunchNotificationRationaleDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismissClicked,
-        containerColor = NotifCardBg,
-        titleContentColor = NotifTextWhite,
-        textContentColor = NotifTextMuted,
+        containerColor = CharcoalSurface,
+        titleContentColor = CrispWhite,
+        textContentColor = MutedSlate,
         icon = {
             Box(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
                     .background(
-                        Brush.linearGradient(listOf(NotifElectricBlue, NotifViolet))
+                        Brush.linearGradient(listOf(ElectricBlue, LuminousPurple))
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -158,7 +158,7 @@ fun FirstLaunchNotificationRationaleDialog(
                     } else {
                         "Enable notifications to receive timely alerts directly on your phone:"
                     },
-                    color = NotifTextWhite.copy(alpha = 0.9f),
+                    color = CrispWhite.copy(alpha = 0.9f),
                     fontSize = 13.sp
                 )
                 Text(
@@ -171,7 +171,7 @@ fun FirstLaunchNotificationRationaleDialog(
                             "• BSSC, BPSC, Railway & Government Job form alerts\n" +
                             "• Instant updates when your ordered PDF document is ready"
                     },
-                    color = NotifTextMuted,
+                    color = MutedSlate,
                     fontSize = 12.sp,
                     lineHeight = 18.sp
                 )
@@ -181,7 +181,7 @@ fun FirstLaunchNotificationRationaleDialog(
                     } else {
                         "You can customize or turn off specific notification topics anytime in Profile & Help."
                     },
-                    color = NotifCyan,
+                    color = ElectricCyan,
                     fontSize = 11.sp
                 )
             }
@@ -189,7 +189,7 @@ fun FirstLaunchNotificationRationaleDialog(
         confirmButton = {
             Button(
                 onClick = onAllowClicked,
-                colors = ButtonDefaults.buttonColors(containerColor = NotifElectricBlue),
+                colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
                 modifier = Modifier.testTag("first_launch_enable_notifications_button")
             ) {
                 Text(
@@ -206,7 +206,7 @@ fun FirstLaunchNotificationRationaleDialog(
             ) {
                 Text(
                     text = if (isHindi) "अभी नहीं" else "Not Now",
-                    color = NotifTextMuted
+                    color = MutedSlate
                 )
             }
         }
@@ -230,11 +230,15 @@ fun CustomerNotificationInboxDialog(
 ) {
     var selectedCategoryFilter by rememberSaveable { mutableStateOf("all") }
 
-    val filteredNotifications = remember(notifications, selectedCategoryFilter) {
-        if (selectedCategoryFilter == "all") {
-            notifications
-        } else {
-            notifications.filter { it.category.equals(selectedCategoryFilter, ignoreCase = true) }
+    val filteredNotifications = remember(notifications, selectedCategoryFilter, readNotificationIds) {
+        when (selectedCategoryFilter) {
+            "all" -> notifications
+            "unread" -> notifications.filter { it.id.isNotBlank() && it.id !in readNotificationIds }
+            "orders" -> notifications.filter {
+                it.deepLinkRoute.equals("my_orders", ignoreCase = true) ||
+                    it.deepLinkRoute.startsWith("order:", ignoreCase = true) || it.targetTopic == "order_updates"
+            }
+            else -> notifications.filter { it.category.equals(selectedCategoryFilter, ignoreCase = true) }
         }
     }
 
@@ -253,11 +257,11 @@ fun CustomerNotificationInboxDialog(
                 .clip(RoundedCornerShape(24.dp))
                 .border(
                     width = 1.dp,
-                    brush = Brush.linearGradient(listOf(NotifCyan.copy(alpha = 0.6f), NotifViolet.copy(alpha = 0.6f))),
+                    brush = Brush.linearGradient(listOf(ElectricCyan.copy(alpha = 0.6f), LuminousPurple.copy(alpha = 0.6f))),
                     shape = RoundedCornerShape(24.dp)
                 )
                 .testTag("customer_notification_inbox_dialog"),
-            color = NotifNavyBg
+            color = ObsidianBlack
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Header
@@ -282,14 +286,14 @@ fun CustomerNotificationInboxDialog(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(NotifElectricBlue.copy(alpha = 0.25f))
-                                .border(1.dp, NotifCyan.copy(alpha = 0.6f), CircleShape),
+                                .background(ElectricBlue.copy(alpha = 0.25f))
+                                .border(1.dp, ElectricCyan.copy(alpha = 0.6f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Notifications,
                                 contentDescription = "Notifications",
-                                tint = NotifCyan,
+                                tint = ElectricCyan,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -300,18 +304,18 @@ fun CustomerNotificationInboxDialog(
                             ) {
                                 Text(
                                     text = if (isHindi) "नोटिफिकेशन इनबॉक्स" else "Notification Inbox",
-                                    color = NotifTextWhite,
+                                    color = CrispWhite,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 18.sp
                                 )
                                 if (unreadCount > 0) {
                                     Surface(
-                                        color = NotifRose,
+                                        color = StatusErrorRed,
                                         shape = RoundedCornerShape(50),
                                         modifier = Modifier.testTag("inbox_unread_count_badge")
                                     ) {
                                         Text(
-                                            text = "$unreadCount new",
+                                            text = if (isHindi) "$unreadCount नए" else "$unreadCount new",
                                             color = Color.White,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
@@ -326,7 +330,7 @@ fun CustomerNotificationInboxDialog(
                                 } else {
                                     "Official updates, scholarships, gov jobs & service alerts"
                                 },
-                                color = NotifTextMuted,
+                                color = MutedSlate,
                                 fontSize = 11.sp
                             )
                         }
@@ -339,7 +343,7 @@ fun CustomerNotificationInboxDialog(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close Inbox",
-                            tint = NotifTextWhite
+                            tint = CrispWhite
                         )
                     }
                 }
@@ -348,7 +352,7 @@ fun CustomerNotificationInboxDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(NotifCardBg)
+                        .background(CharcoalSurface)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -365,13 +369,13 @@ fun CustomerNotificationInboxDialog(
                             Icon(
                                 imageVector = Icons.Default.Settings,
                                 contentDescription = "Notification Preferences",
-                                tint = NotifCyan,
+                                tint = ElectricCyan,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (isHindi) "नोटिफिकेशन सेटिंग्स" else "Topic Preferences",
-                                color = NotifCyan,
+                                color = ElectricCyan,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -380,20 +384,20 @@ fun CustomerNotificationInboxDialog(
                         if (unreadCount > 0) {
                             OutlinedButton(
                                 onClick = onMarkAllAsRead,
-                                border = BorderStroke(1.dp, NotifCyan.copy(alpha = 0.5f)),
+                                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.5f)),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.testTag("inbox_mark_all_read_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DoneAll,
                                     contentDescription = "Mark all as read",
-                                    tint = NotifCyan,
+                                    tint = ElectricCyan,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (isHindi) "सभी पढ़े गए चिह्नित करें" else "Mark all as read",
-                                    color = NotifTextWhite,
+                                    color = CrispWhite,
                                     fontSize = 12.sp
                                 )
                             }
@@ -416,12 +420,19 @@ fun CustomerNotificationInboxDialog(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NotifElectricBlue,
+                                selectedContainerColor = ElectricBlue,
                                 selectedLabelColor = Color.White,
-                                containerColor = NotifCardElevated,
-                                labelColor = NotifTextMuted
+                                containerColor = CharcoalElevated,
+                                labelColor = MutedSlate
                             )
                         )
+                        listOf(
+                            "unread" to if (isHindi) "अपठित ($unreadCount)" else "Unread ($unreadCount)",
+                            "orders" to if (isHindi) "ऑर्डर अपडेट" else "Order updates"
+                        ).forEach { (key, label) ->
+                            FilterChip(selected = selectedCategoryFilter == key,
+                                onClick = { selectedCategoryFilter = key }, label = { Text(label) })
+                        }
                         NotificationTopicCategory.entries.forEach { topic ->
                             FilterChip(
                                 selected = selectedCategoryFilter == topic.key,
@@ -433,10 +444,10 @@ fun CustomerNotificationInboxDialog(
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = NotifElectricBlue,
+                                    selectedContainerColor = ElectricBlue,
                                     selectedLabelColor = Color.White,
-                                    containerColor = NotifCardElevated,
-                                    labelColor = NotifTextMuted
+                                    containerColor = CharcoalElevated,
+                                    labelColor = MutedSlate
                                 )
                             )
                         }
@@ -459,24 +470,20 @@ fun CustomerNotificationInboxDialog(
                             Icon(
                                 imageVector = Icons.Default.NotificationsOff,
                                 contentDescription = "No notifications",
-                                tint = NotifTextMuted,
+                                tint = MutedSlate,
                                 modifier = Modifier.size(48.dp)
                             )
                             Text(
-                                text = if (isHindi) "कोई नोटिफिकेशन उपलब्ध नहीं है" else "No notifications in this category yet",
-                                color = NotifTextWhite,
+                                text = when (selectedCategoryFilter) {
+                                    "unread" -> if (isHindi) "सभी सूचनाएँ पढ़ ली गई हैं" else "You’re all caught up"
+                                    "orders" -> if (isHindi) "अभी कोई ऑर्डर अपडेट नहीं है" else "No order updates yet"
+                                    else -> if (isHindi) "अभी कोई सूचना नहीं है" else "No notifications here yet"
+                                },
+                                color = CrispWhite,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 16.sp
                             )
-                            Text(
-                                text = if (isHindi) {
-                                    "जब भी आदित्य ऑनलाइन सेंटर से कोई नई सरकारी योजना, फॉर्म या छात्रवृत्ति अपडेट आएगी, वह यहाँ दिखाई देगी।"
-                                } else {
-                                    "New announcements about government forms, Bihar scholarships, and center updates will appear here."
-                                },
-                                color = NotifTextMuted,
-                                fontSize = 13.sp
-                            )
+
                         }
                     }
                 } else {
@@ -497,14 +504,14 @@ fun CustomerNotificationInboxDialog(
                                         color = if (isRead) {
                                             Color.White.copy(alpha = 0.1f)
                                         } else {
-                                            NotifCyan.copy(alpha = 0.75f)
+                                            ElectricCyan.copy(alpha = 0.75f)
                                         },
                                         shape = RoundedCornerShape(18.dp)
                                     )
                                     .testTag("inbox_notification_card_${item.id}"),
                                 shape = RoundedCornerShape(18.dp),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = if (isRead) NotifCardBg else NotifCardElevated
+                                    containerColor = if (isRead) CharcoalSurface else CharcoalElevated
                                 )
                             ) {
                                 Column(
@@ -525,18 +532,18 @@ fun CustomerNotificationInboxDialog(
                                                     modifier = Modifier
                                                         .size(9.dp)
                                                         .clip(CircleShape)
-                                                        .background(NotifCyan)
+                                                        .background(ElectricCyan)
                                                         .testTag("inbox_unread_indicator_${item.id}")
                                                 )
                                             }
                                             Surface(
-                                                color = NotifElectricBlue.copy(alpha = 0.25f),
+                                                color = ElectricBlue.copy(alpha = 0.25f),
                                                 shape = RoundedCornerShape(50),
-                                                border = BorderStroke(1.dp, NotifCyan.copy(alpha = 0.4f))
+                                                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f))
                                             ) {
                                                 Text(
                                                     text = if (isHindi) topicMeta.labelHi else topicMeta.labelEn,
-                                                    color = NotifCyan,
+                                                    color = ElectricCyan,
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
@@ -546,21 +553,21 @@ fun CustomerNotificationInboxDialog(
 
                                         Text(
                                             text = formatCampaignTimestamp(item.createdAt),
-                                            color = NotifTextMuted,
+                                            color = MutedSlate,
                                             fontSize = 11.sp
                                         )
                                     }
 
                                     Text(
                                         text = item.title,
-                                        color = NotifTextWhite,
+                                        color = CrispWhite,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp
                                     )
 
                                     Text(
                                         text = item.message,
-                                        color = NotifTextWhite.copy(alpha = 0.85f),
+                                        color = CrispWhite.copy(alpha = 0.85f),
                                         fontSize = 13.sp,
                                         lineHeight = 19.sp
                                     )
@@ -592,13 +599,13 @@ fun CustomerNotificationInboxDialog(
                                                 Icon(
                                                     imageVector = Icons.Default.CheckCircle,
                                                     contentDescription = "Mark as read",
-                                                    tint = NotifEmerald,
+                                                    tint = StatusVerifiedGreen,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
                                                     text = if (isHindi) "पढ़ा गया चिह्नित करें" else "Mark as read",
-                                                    color = NotifEmerald,
+                                                    color = StatusVerifiedGreen,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
@@ -606,7 +613,7 @@ fun CustomerNotificationInboxDialog(
                                         } else {
                                             Text(
                                                 text = if (isHindi) "✓ पढ़ा जा चुका है" else "✓ Read",
-                                                color = NotifTextMuted,
+                                                color = MutedSlate,
                                                 fontSize = 12.sp
                                             )
                                         }
@@ -616,7 +623,7 @@ fun CustomerNotificationInboxDialog(
                                                 onMarkAsRead(item.id)
                                                 onOpenDeepLink(item)
                                             },
-                                            colors = ButtonDefaults.buttonColors(containerColor = NotifElectricBlue),
+                                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                             modifier = Modifier.testTag("inbox_open_deeplink_${item.id}")
                                         ) {
@@ -670,13 +677,13 @@ fun CustomerNotificationPreferencesCard(
             .border(
                 width = 1.dp,
                 brush = Brush.linearGradient(
-                    listOf(NotifCyan.copy(alpha = 0.55f), NotifViolet.copy(alpha = 0.55f))
+                    listOf(ElectricCyan.copy(alpha = 0.55f), LuminousPurple.copy(alpha = 0.55f))
                 ),
                 shape = RoundedCornerShape(22.dp)
             )
             .testTag("profile_notification_preferences_card"),
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = NotifCardBg)
+        colors = CardDefaults.cardColors(containerColor = CharcoalSurface)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -697,7 +704,7 @@ fun CustomerNotificationPreferencesCard(
                             .size(42.dp)
                             .clip(CircleShape)
                             .background(
-                                Brush.linearGradient(listOf(NotifElectricBlue, NotifViolet))
+                                Brush.linearGradient(listOf(ElectricBlue, LuminousPurple))
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -715,7 +722,7 @@ fun CustomerNotificationPreferencesCard(
                     Column {
                         Text(
                             text = if (isHindi) "पुश नोटिफिकेशन एवं अलर्ट सेटिंग्स" else "Push Notifications & Topic Alerts",
-                            color = NotifTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
@@ -725,7 +732,7 @@ fun CustomerNotificationPreferencesCard(
                             } else {
                                 "Manage system permission, job/scholarship topics & offers"
                             },
-                            color = NotifTextMuted,
+                            color = MutedSlate,
                             fontSize = 12.sp
                         )
                     }
@@ -734,14 +741,14 @@ fun CustomerNotificationPreferencesCard(
                 // Authoritative System Status Badge
                 Surface(
                     color = if (effectivelyActive) {
-                        NotifEmerald.copy(alpha = 0.2f)
+                        StatusVerifiedGreen.copy(alpha = 0.2f)
                     } else {
-                        NotifAmber.copy(alpha = 0.2f)
+                        StatusPendingAmber.copy(alpha = 0.2f)
                     },
                     shape = RoundedCornerShape(50),
                     border = BorderStroke(
                         1.dp,
-                        if (effectivelyActive) NotifEmerald else NotifAmber
+                        if (effectivelyActive) StatusVerifiedGreen else StatusPendingAmber
                     ),
                     modifier = Modifier.testTag("profile_notification_status_badge")
                 ) {
@@ -751,7 +758,7 @@ fun CustomerNotificationPreferencesCard(
                             !preferencesState.masterNotificationsEnabled -> if (isHindi) "बंद है" else "Paused"
                             else -> if (isHindi) "सक्रिय" else "Enabled"
                         },
-                        color = if (effectivelyActive) NotifEmerald else NotifAmber,
+                        color = if (effectivelyActive) StatusVerifiedGreen else StatusPendingAmber,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -761,11 +768,11 @@ fun CustomerNotificationPreferencesCard(
 
             // System Permission Banner (never claims enabled if Android OS permission is denied)
             Surface(
-                color = NotifCardElevated,
+                color = CharcoalElevated,
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(
                     1.dp,
-                    if (systemGranted) NotifEmerald.copy(alpha = 0.4f) else NotifAmber.copy(alpha = 0.6f)
+                    if (systemGranted) StatusVerifiedGreen.copy(alpha = 0.4f) else StatusPendingAmber.copy(alpha = 0.6f)
                 )
             ) {
                 Row(
@@ -782,7 +789,7 @@ fun CustomerNotificationPreferencesCard(
                             } else {
                                 if (isHindi) "एंड्रॉइड सिस्टम नोटिफिकेशन अनुमति: बंद है" else "Android System Notification Permission: Denied / Not Granted"
                             },
-                            color = if (systemGranted) NotifEmerald else NotifAmber,
+                            color = if (systemGranted) StatusVerifiedGreen else StatusPendingAmber,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
                         )
@@ -800,7 +807,7 @@ fun CustomerNotificationPreferencesCard(
                                     "Push notifications cannot appear on your lock screen until Android system permission is granted."
                                 }
                             },
-                            color = NotifTextMuted,
+                            color = MutedSlate,
                             fontSize = 11.sp
                         )
                     }
@@ -810,7 +817,7 @@ fun CustomerNotificationPreferencesCard(
                     Button(
                         onClick = onRequestOrOpenSystemPermission,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (systemGranted) NotifCardBg else NotifElectricBlue
+                            containerColor = if (systemGranted) CharcoalSurface else ElectricBlue
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.testTag("profile_notification_permission_button")
@@ -834,7 +841,7 @@ fun CustomerNotificationPreferencesCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(NotifCardElevated.copy(alpha = 0.7f))
+                    .background(CharcoalElevated.copy(alpha = 0.7f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -842,7 +849,7 @@ fun CustomerNotificationPreferencesCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (isHindi) "पुश नोटिफिकेशन प्राप्त करें" else "Receive Push Notifications",
-                        color = NotifTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
                     )
@@ -852,7 +859,7 @@ fun CustomerNotificationPreferencesCard(
                         } else {
                             "Master switch for subscribed announcement topics"
                         },
-                        color = NotifTextMuted,
+                        color = MutedSlate,
                         fontSize = 11.sp
                     )
                 }
@@ -861,7 +868,7 @@ fun CustomerNotificationPreferencesCard(
                     onCheckedChange = onMasterToggleChanged,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
-                        checkedTrackColor = NotifElectricBlue
+                        checkedTrackColor = ElectricBlue
                     ),
                     modifier = Modifier.testTag("profile_master_notifications_switch")
                 )
@@ -872,7 +879,7 @@ fun CustomerNotificationPreferencesCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(NotifCardElevated.copy(alpha = 0.7f))
+                    .background(CharcoalElevated.copy(alpha = 0.7f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -880,7 +887,7 @@ fun CustomerNotificationPreferencesCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (isHindi) "प्रमोशनल ऑफ़र एवं छूट अलर्ट" else "Promotional Offers & Discounts",
-                        color = NotifTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
                     )
@@ -890,7 +897,7 @@ fun CustomerNotificationPreferencesCard(
                         } else {
                             "Optional offers (Order status & PDF delivery updates remain active)"
                         },
-                        color = NotifTextMuted,
+                        color = MutedSlate,
                         fontSize = 11.sp
                     )
                 }
@@ -899,7 +906,7 @@ fun CustomerNotificationPreferencesCard(
                     onCheckedChange = onPromotionalToggleChanged,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
-                        checkedTrackColor = NotifViolet
+                        checkedTrackColor = LuminousPurple
                     ),
                     modifier = Modifier.testTag("profile_promotional_notifications_switch")
                 )
@@ -907,7 +914,7 @@ fun CustomerNotificationPreferencesCard(
 
             Text(
                 text = if (isHindi) "श्रेणी अनुसार अलर्ट चुनें (FCM Topics):" else "Notification Topic Subscriptions:",
-                color = NotifCyan,
+                color = ElectricCyan,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp
             )
@@ -927,13 +934,13 @@ fun CustomerNotificationPreferencesCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isHindi) category.labelHi else category.labelEn,
-                            color = NotifTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.Medium,
                             fontSize = 13.sp
                         )
                         Text(
                             text = if (isHindi) category.descriptionHi else category.descriptionEn,
-                            color = NotifTextMuted,
+                            color = MutedSlate,
                             fontSize = 11.sp
                         )
                     }
@@ -943,7 +950,7 @@ fun CustomerNotificationPreferencesCard(
                         enabled = preferencesState.masterNotificationsEnabled,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
-                            checkedTrackColor = NotifElectricBlue
+                            checkedTrackColor = ElectricBlue
                         ),
                         modifier = Modifier.testTag("profile_topic_toggle_${category.key}")
                     )
@@ -1048,9 +1055,9 @@ fun AdminNotificationCenterTab(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, NotifCyan.copy(alpha = 0.45f), RoundedCornerShape(18.dp)),
+                .border(1.dp, ElectricCyan.copy(alpha = 0.45f), RoundedCornerShape(18.dp)),
             shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = NotifCardBg)
+            colors = CardDefaults.cardColors(containerColor = CharcoalSurface)
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -1069,19 +1076,19 @@ fun AdminNotificationCenterTab(
                         Icon(
                             imageVector = Icons.Default.VerifiedUser,
                             contentDescription = "FCM HTTP v1 Security",
-                            tint = NotifCyan,
+                            tint = ElectricCyan,
                             modifier = Modifier.size(24.dp)
                         )
                         Column {
                             Text(
                                 text = "Firebase Cloud Messaging (FCM HTTP v1) • Admin Dispatcher",
-                                color = NotifTextWhite,
+                                color = CrispWhite,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
                             Text(
                                 text = "Project: gen-lang-client-0774506168 • Registered Devices: ${registeredDevices.size} • Test Devices: ${registeredDevices.count { it.isTestDevice }}",
-                                color = NotifTextMuted,
+                                color = MutedSlate,
                                 fontSize = 11.sp
                             )
                         }
@@ -1089,20 +1096,20 @@ fun AdminNotificationCenterTab(
 
                     OutlinedButton(
                         onClick = onRegisterCurrentDeviceAsTestDevice,
-                        border = BorderStroke(1.dp, if (isCurrentDeviceTestDevice) NotifEmerald else NotifCyan),
+                        border = BorderStroke(1.dp, if (isCurrentDeviceTestDevice) StatusVerifiedGreen else ElectricCyan),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier.testTag("admin_register_test_device_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.PhoneAndroid,
                             contentDescription = null,
-                            tint = if (isCurrentDeviceTestDevice) NotifEmerald else NotifCyan,
+                            tint = if (isCurrentDeviceTestDevice) StatusVerifiedGreen else ElectricCyan,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (isCurrentDeviceTestDevice) "Test Device Active" else "Register Test Phone",
-                            color = if (isCurrentDeviceTestDevice) NotifEmerald else NotifCyan,
+                            color = if (isCurrentDeviceTestDevice) StatusVerifiedGreen else ElectricCyan,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -1117,11 +1124,11 @@ fun AdminNotificationCenterTab(
                 .fillMaxWidth()
                 .border(
                     width = 1.dp,
-                    brush = Brush.linearGradient(listOf(NotifElectricBlue, NotifViolet)),
+                    brush = Brush.linearGradient(listOf(ElectricBlue, LuminousPurple)),
                     shape = RoundedCornerShape(20.dp)
                 ),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = NotifCardBg)
+            colors = CardDefaults.cardColors(containerColor = CharcoalSurface)
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -1134,11 +1141,11 @@ fun AdminNotificationCenterTab(
                     Icon(
                         imageVector = Icons.Default.Campaign,
                         contentDescription = null,
-                        tint = NotifCyan
+                        tint = ElectricCyan
                     )
                     Text(
                         text = if (isHindi) "नया पुश नोटिफिकेशन भेजें" else "Compose Push Notification",
-                        color = NotifTextWhite,
+                        color = CrispWhite,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp
                     )
@@ -1162,11 +1169,11 @@ fun AdminNotificationCenterTab(
                             actionLabel = "Apply Scholarship"
                             draftIdempotencyKey = "idem_${UUID.randomUUID().toString().replace("-", "").take(12)}"
                         },
-                        border = BorderStroke(1.dp, NotifCyan.copy(alpha = 0.4f)),
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("admin_notif_template_scholarship")
                     ) {
-                        Text("Template: Scholarship Alert", color = NotifCyan, fontSize = 11.sp)
+                        Text("Template: Scholarship Alert", color = ElectricCyan, fontSize = 11.sp)
                     }
 
                     OutlinedButton(
@@ -1180,11 +1187,11 @@ fun AdminNotificationCenterTab(
                             actionLabel = "Fill Exam Form"
                             draftIdempotencyKey = "idem_${UUID.randomUUID().toString().replace("-", "").take(12)}"
                         },
-                        border = BorderStroke(1.dp, NotifViolet.copy(alpha = 0.4f)),
+                        border = BorderStroke(1.dp, LuminousPurple.copy(alpha = 0.4f)),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("admin_notif_template_gov_job")
                     ) {
-                        Text("Template: Gov Job Alert", color = NotifViolet, fontSize = 11.sp)
+                        Text("Template: Gov Job Alert", color = LuminousPurple, fontSize = 11.sp)
                     }
                 }
 
@@ -1198,12 +1205,12 @@ fun AdminNotificationCenterTab(
                     placeholder = { Text("e.g., Bihar Scholarship 2026 Portal Open") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = NotifTextWhite,
-                        unfocusedTextColor = NotifTextWhite,
-                        focusedBorderColor = NotifCyan,
+                        focusedTextColor = CrispWhite,
+                        unfocusedTextColor = CrispWhite,
+                        focusedBorderColor = ElectricCyan,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                        focusedLabelColor = NotifCyan,
-                        unfocusedLabelColor = NotifTextMuted
+                        focusedLabelColor = ElectricCyan,
+                        unfocusedLabelColor = MutedSlate
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1221,12 +1228,12 @@ fun AdminNotificationCenterTab(
                     minLines = 3,
                     maxLines = 5,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = NotifTextWhite,
-                        unfocusedTextColor = NotifTextWhite,
-                        focusedBorderColor = NotifCyan,
+                        focusedTextColor = CrispWhite,
+                        unfocusedTextColor = CrispWhite,
+                        focusedBorderColor = ElectricCyan,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                        focusedLabelColor = NotifCyan,
-                        unfocusedLabelColor = NotifTextMuted
+                        focusedLabelColor = ElectricCyan,
+                        unfocusedLabelColor = MutedSlate
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1240,12 +1247,12 @@ fun AdminNotificationCenterTab(
                     placeholder = { Text("https://images.unsplash.com/...") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = NotifTextWhite,
-                        unfocusedTextColor = NotifTextWhite,
-                        focusedBorderColor = NotifCyan,
+                        focusedTextColor = CrispWhite,
+                        unfocusedTextColor = CrispWhite,
+                        focusedBorderColor = ElectricCyan,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                        focusedLabelColor = NotifCyan,
-                        unfocusedLabelColor = NotifTextMuted
+                        focusedLabelColor = ElectricCyan,
+                        unfocusedLabelColor = MutedSlate
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1255,7 +1262,7 @@ fun AdminNotificationCenterTab(
                 // Category Selector
                 Text(
                     text = "1. Select Notification Category:",
-                    color = NotifCyan,
+                    color = ElectricCyan,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp
                 )
@@ -1271,10 +1278,10 @@ fun AdminNotificationCenterTab(
                             onClick = { selectedCategory = cat.key },
                             label = { Text(cat.labelEn, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NotifElectricBlue,
+                                selectedContainerColor = ElectricBlue,
                                 selectedLabelColor = Color.White,
-                                containerColor = NotifCardElevated,
-                                labelColor = NotifTextMuted
+                                containerColor = CharcoalElevated,
+                                labelColor = MutedSlate
                             ),
                             modifier = Modifier.testTag("admin_notif_category_${cat.key}")
                         )
@@ -1284,7 +1291,7 @@ fun AdminNotificationCenterTab(
                 // Audience Selector
                 Text(
                     text = "2. Select Target Audience:",
-                    color = NotifCyan,
+                    color = ElectricCyan,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp
                 )
@@ -1300,10 +1307,10 @@ fun AdminNotificationCenterTab(
                             onClick = { selectedAudience = aud.key },
                             label = { Text(aud.labelEn, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NotifViolet,
+                                selectedContainerColor = LuminousPurple,
                                 selectedLabelColor = Color.White,
-                                containerColor = NotifCardElevated,
-                                labelColor = NotifTextMuted
+                                containerColor = CharcoalElevated,
+                                labelColor = MutedSlate
                             ),
                             modifier = Modifier.testTag("admin_notif_audience_${aud.key}")
                         )
@@ -1321,9 +1328,9 @@ fun AdminNotificationCenterTab(
                             label = { Text("Customer UID") },
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = NotifTextWhite,
-                                unfocusedTextColor = NotifTextWhite,
-                                focusedBorderColor = NotifCyan,
+                                focusedTextColor = CrispWhite,
+                                unfocusedTextColor = CrispWhite,
+                                focusedBorderColor = ElectricCyan,
                                 unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
                             ),
                             modifier = Modifier
@@ -1336,9 +1343,9 @@ fun AdminNotificationCenterTab(
                             label = { Text("Or Customer Email") },
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = NotifTextWhite,
-                                unfocusedTextColor = NotifTextWhite,
-                                focusedBorderColor = NotifCyan,
+                                focusedTextColor = CrispWhite,
+                                unfocusedTextColor = CrispWhite,
+                                focusedBorderColor = ElectricCyan,
                                 unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
                             ),
                             modifier = Modifier
@@ -1355,9 +1362,9 @@ fun AdminNotificationCenterTab(
                         label = { Text("Optional Test Device ID (leave blank for all registered admin test phones)") },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = NotifTextWhite,
-                            unfocusedTextColor = NotifTextWhite,
-                            focusedBorderColor = NotifCyan,
+                            focusedTextColor = CrispWhite,
+                            unfocusedTextColor = CrispWhite,
+                            focusedBorderColor = ElectricCyan,
                             unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
                         ),
                         modifier = Modifier
@@ -1369,7 +1376,7 @@ fun AdminNotificationCenterTab(
                 // Deep Link Target Selector
                 Text(
                     text = "3. Notification Tap Deep-Link Destination:",
-                    color = NotifCyan,
+                    color = ElectricCyan,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp
                 )
@@ -1396,10 +1403,10 @@ fun AdminNotificationCenterTab(
                             },
                             label = { Text(label, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NotifElectricBlue,
+                                selectedContainerColor = ElectricBlue,
                                 selectedLabelColor = Color.White,
-                                containerColor = NotifCardElevated,
-                                labelColor = NotifTextMuted
+                                containerColor = CharcoalElevated,
+                                labelColor = MutedSlate
                             ),
                             modifier = Modifier.testTag("admin_notif_deeplink_$routeKey")
                         )
@@ -1419,10 +1426,10 @@ fun AdminNotificationCenterTab(
                                 onClick = { selectedServiceId = svc.id },
                                 label = { Text(svc.title.take(30), fontSize = 11.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = NotifCyan.copy(alpha = 0.25f),
-                                    selectedLabelColor = NotifCyan,
-                                    containerColor = NotifCardElevated,
-                                    labelColor = NotifTextMuted
+                                    selectedContainerColor = ElectricCyan.copy(alpha = 0.25f),
+                                    selectedLabelColor = ElectricCyan,
+                                    containerColor = CharcoalElevated,
+                                    labelColor = MutedSlate
                                 ),
                                 modifier = Modifier.testTag("admin_notif_service_chip_${svc.id}")
                             )
@@ -1436,9 +1443,9 @@ fun AdminNotificationCenterTab(
                     label = { Text("Action Button Text") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = NotifTextWhite,
-                        unfocusedTextColor = NotifTextWhite,
-                        focusedBorderColor = NotifCyan,
+                        focusedTextColor = CrispWhite,
+                        unfocusedTextColor = CrispWhite,
+                        focusedBorderColor = ElectricCyan,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
                     ),
                     modifier = Modifier
@@ -1448,9 +1455,9 @@ fun AdminNotificationCenterTab(
 
                 // 3. Live Notification Preview Card
                 Surface(
-                    color = NotifCardElevated,
+                    color = CharcoalElevated,
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, NotifCyan.copy(alpha = 0.45f)),
+                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("admin_notif_live_preview_card")
@@ -1466,19 +1473,19 @@ fun AdminNotificationCenterTab(
                         ) {
                             Text(
                                 text = "LIVE ANDROID NOTIFICATION PREVIEW",
-                                color = NotifCyan,
+                                color = ElectricCyan,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp
                             )
                             Text(
                                 text = "Route: $effectiveDeepLinkRoute",
-                                color = NotifTextMuted,
+                                color = MutedSlate,
                                 fontSize = 11.sp
                             )
                         }
                         Text(
                             text = title.ifBlank { "Your Notification Title Will Appear Here" },
-                            color = NotifTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
@@ -1486,12 +1493,12 @@ fun AdminNotificationCenterTab(
                             text = message.ifBlank {
                                 "Your announcement message preview will be shown here exactly as customers see it on their phones."
                             },
-                            color = NotifTextWhite.copy(alpha = 0.85f),
+                            color = CrispWhite.copy(alpha = 0.85f),
                             fontSize = 12.sp
                         )
                         Text(
                             text = "Audience: $audienceSummaryText",
-                            color = NotifAmber,
+                            color = StatusPendingAmber,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -1501,7 +1508,7 @@ fun AdminNotificationCenterTab(
                 Button(
                     onClick = { showSendConfirmDialog = true },
                     enabled = !isSending && title.trim().length >= 2 && message.trim().length >= 2,
-                    colors = ButtonDefaults.buttonColors(containerColor = NotifElectricBlue),
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
@@ -1539,7 +1546,7 @@ fun AdminNotificationCenterTab(
                 .fillMaxWidth()
                 .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp)),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = NotifCardBg)
+            colors = CardDefaults.cardColors(containerColor = CharcoalSurface)
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -1553,23 +1560,23 @@ fun AdminNotificationCenterTab(
                     Column {
                         Text(
                             text = if (isHindi) "नोटिफिकेशन इतिहास (Notification History)" else "Notification History & Delivery Log",
-                            color = NotifTextWhite,
+                            color = CrispWhite,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
                         Text(
                             text = "Note: Accepted FCM count reflects server handoff to Firebase Cloud Messaging, not guaranteed display on offline devices.",
-                            color = NotifTextMuted,
+                            color = MutedSlate,
                             fontSize = 11.sp
                         )
                     }
                     Surface(
-                        color = NotifCardElevated,
+                        color = CharcoalElevated,
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
                             text = "${notificationHistory.size} total",
-                            color = NotifCyan,
+                            color = ElectricCyan,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1579,13 +1586,13 @@ fun AdminNotificationCenterTab(
 
                 notificationHistory.forEach { item ->
                     val statusColor = when (item.sendStatus) {
-                        "SENT", "IN_APP_DELIVERED" -> NotifEmerald
-                        "PARTIAL", "QUEUED" -> NotifAmber
-                        else -> NotifRose
+                        "SENT", "IN_APP_DELIVERED" -> StatusVerifiedGreen
+                        "PARTIAL", "QUEUED" -> StatusPendingAmber
+                        else -> StatusErrorRed
                     }
 
                     Surface(
-                        color = NotifCardElevated,
+                        color = CharcoalElevated,
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
                         modifier = Modifier
@@ -1603,7 +1610,7 @@ fun AdminNotificationCenterTab(
                             ) {
                                 Text(
                                     text = item.title,
-                                    color = NotifTextWhite,
+                                    color = CrispWhite,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
                                     maxLines = 1,
@@ -1627,7 +1634,7 @@ fun AdminNotificationCenterTab(
 
                             Text(
                                 text = item.message,
-                                color = NotifTextMuted,
+                                color = MutedSlate,
                                 fontSize = 12.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -1639,12 +1646,12 @@ fun AdminNotificationCenterTab(
                             ) {
                                 Text(
                                     text = "Audience: ${item.audienceType.uppercase()} (${item.targetTopic.ifBlank { item.category }})",
-                                    color = NotifCyan,
+                                    color = ElectricCyan,
                                     fontSize = 11.sp
                                 )
                                 Text(
                                     text = "Attempted: ${item.attemptedCount} • Accepted FCM: ${item.acceptedFcmCount} • Failed: ${item.failedTokenCount}",
-                                    color = NotifTextWhite.copy(alpha = 0.85f),
+                                    color = CrispWhite.copy(alpha = 0.85f),
                                     fontSize = 11.sp
                                 )
                             }
@@ -1656,7 +1663,7 @@ fun AdminNotificationCenterTab(
                             ) {
                                 Text(
                                     text = "By ${item.createdByEmail.ifBlank { "Admin" }} • ${formatCampaignTimestamp(item.createdAt)}",
-                                    color = NotifTextMuted,
+                                    color = MutedSlate,
                                     fontSize = 11.sp
                                 )
 
@@ -1668,27 +1675,27 @@ fun AdminNotificationCenterTab(
                                         Icon(
                                             imageVector = Icons.Default.Info,
                                             contentDescription = null,
-                                            tint = NotifCyan,
+                                            tint = ElectricCyan,
                                             modifier = Modifier.size(15.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Details", color = NotifCyan, fontSize = 11.sp)
+                                        Text("Details", color = ElectricCyan, fontSize = 11.sp)
                                     }
 
                                     OutlinedButton(
                                         onClick = { confirmingResendItem = item },
-                                        border = BorderStroke(1.dp, NotifViolet.copy(alpha = 0.6f)),
+                                        border = BorderStroke(1.dp, LuminousPurple.copy(alpha = 0.6f)),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                         modifier = Modifier.testTag("admin_notif_resend_${item.id}")
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Refresh,
                                             contentDescription = null,
-                                            tint = NotifViolet,
+                                            tint = LuminousPurple,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Resend", color = NotifTextWhite, fontSize = 11.sp)
+                                        Text("Resend", color = CrispWhite, fontSize = 11.sp)
                                     }
                                 }
                             }
@@ -1703,9 +1710,9 @@ fun AdminNotificationCenterTab(
     if (showSendConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showSendConfirmDialog = false },
-            containerColor = NotifCardBg,
-            titleContentColor = NotifTextWhite,
-            textContentColor = NotifTextMuted,
+            containerColor = CharcoalSurface,
+            titleContentColor = CrispWhite,
+            textContentColor = MutedSlate,
             title = {
                 Text(
                     text = "Confirm Push Notification Dispatch",
@@ -1714,10 +1721,10 @@ fun AdminNotificationCenterTab(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Title: $title", color = NotifTextWhite, fontWeight = FontWeight.SemiBold)
-                    Text("Message: $message", color = NotifTextMuted, fontSize = 12.sp)
-                    Text("Target Audience: $audienceSummaryText", color = NotifCyan, fontSize = 12.sp)
-                    Text("Deep Link: $effectiveDeepLinkRoute", color = NotifAmber, fontSize = 12.sp)
+                    Text("Title: $title", color = CrispWhite, fontWeight = FontWeight.SemiBold)
+                    Text("Message: $message", color = MutedSlate, fontSize = 12.sp)
+                    Text("Target Audience: $audienceSummaryText", color = ElectricCyan, fontSize = 12.sp)
+                    Text("Deep Link: $effectiveDeepLinkRoute", color = StatusPendingAmber, fontSize = 12.sp)
                 }
             },
             confirmButton = {
@@ -1745,7 +1752,7 @@ fun AdminNotificationCenterTab(
                         imageUrl = ""
                         draftIdempotencyKey = "idem_${UUID.randomUUID().toString().replace("-", "").take(12)}"
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = NotifElectricBlue),
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
                     modifier = Modifier.testTag("admin_notif_confirm_send_button")
                 ) {
                     Text("Confirm & Dispatch Now", color = Color.White, fontWeight = FontWeight.Bold)
@@ -1753,7 +1760,7 @@ fun AdminNotificationCenterTab(
             },
             dismissButton = {
                 TextButton(onClick = { showSendConfirmDialog = false }) {
-                    Text("Cancel", color = NotifTextMuted)
+                    Text("Cancel", color = MutedSlate)
                 }
             }
         )
@@ -1763,9 +1770,9 @@ fun AdminNotificationCenterTab(
     confirmingResendItem?.let { item ->
         AlertDialog(
             onDismissRequest = { confirmingResendItem = null },
-            containerColor = NotifCardBg,
-            titleContentColor = NotifTextWhite,
-            textContentColor = NotifTextMuted,
+            containerColor = CharcoalSurface,
+            titleContentColor = CrispWhite,
+            textContentColor = MutedSlate,
             title = {
                 Text("Confirm Resend Announcement", fontWeight = FontWeight.Bold)
             },
@@ -1773,11 +1780,11 @@ fun AdminNotificationCenterTab(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         "Are you sure you want to resend '${item.title}' to ${item.audienceType.uppercase()}?",
-                        color = NotifTextWhite
+                        color = CrispWhite
                     )
                     Text(
                         "A new idempotency key and audit log entry will be created.",
-                        color = NotifTextMuted,
+                        color = MutedSlate,
                         fontSize = 12.sp
                     )
                 }
@@ -1803,7 +1810,7 @@ fun AdminNotificationCenterTab(
                             "idem_resend_${UUID.randomUUID().toString().replace("-", "").take(12)}"
                         )
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = NotifElectricBlue),
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
                     modifier = Modifier.testTag("admin_notif_confirm_resend_button")
                 ) {
                     Text("Resend Now", color = Color.White, fontWeight = FontWeight.Bold)
@@ -1811,7 +1818,7 @@ fun AdminNotificationCenterTab(
             },
             dismissButton = {
                 TextButton(onClick = { confirmingResendItem = null }) {
-                    Text("Cancel", color = NotifTextMuted)
+                    Text("Cancel", color = MutedSlate)
                 }
             }
         )
@@ -1821,34 +1828,34 @@ fun AdminNotificationCenterTab(
     inspectingNotification?.let { item ->
         AlertDialog(
             onDismissRequest = { inspectingNotification = null },
-            containerColor = NotifCardBg,
-            titleContentColor = NotifTextWhite,
-            textContentColor = NotifTextMuted,
+            containerColor = CharcoalSurface,
+            titleContentColor = CrispWhite,
+            textContentColor = MutedSlate,
             title = {
                 Text(item.title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Notification ID: ${item.id}", color = NotifCyan, fontSize = 11.sp)
-                    Text("Category: ${item.category} • Audience: ${item.audienceType}", color = NotifTextWhite, fontSize = 12.sp)
-                    Text("Deep Link Route: ${item.deepLinkRoute}", color = NotifAmber, fontSize = 12.sp)
-                    Text("Created By: ${item.createdByEmail.ifBlank { item.createdByUid }}", color = NotifTextMuted, fontSize = 12.sp)
-                    Text("Send Status: ${item.sendStatus}", color = NotifEmerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Notification ID: ${item.id}", color = ElectricCyan, fontSize = 11.sp)
+                    Text("Category: ${item.category} • Audience: ${item.audienceType}", color = CrispWhite, fontSize = 12.sp)
+                    Text("Deep Link Route: ${item.deepLinkRoute}", color = StatusPendingAmber, fontSize = 12.sp)
+                    Text("Created By: ${item.createdByEmail.ifBlank { item.createdByUid }}", color = MutedSlate, fontSize = 12.sp)
+                    Text("Send Status: ${item.sendStatus}", color = StatusVerifiedGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     Text(
                         "Attempted: ${item.attemptedCount} | Accepted by FCM: ${item.acceptedFcmCount} | Failed/Cleaned Tokens: ${item.failedTokenCount}",
-                        color = NotifTextWhite,
+                        color = CrispWhite,
                         fontSize = 12.sp
                     )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
-                    Text(item.message, color = NotifTextWhite, fontSize = 13.sp)
+                    Text(item.message, color = CrispWhite, fontSize = 13.sp)
                     if (item.deliverySummary.isNotBlank()) {
-                        Text(item.deliverySummary, color = NotifTextMuted, fontSize = 11.sp)
+                        Text(item.deliverySummary, color = MutedSlate, fontSize = 11.sp)
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { inspectingNotification = null }) {
-                    Text("Close", color = NotifCyan)
+                    Text("Close", color = ElectricCyan)
                 }
             }
         )
