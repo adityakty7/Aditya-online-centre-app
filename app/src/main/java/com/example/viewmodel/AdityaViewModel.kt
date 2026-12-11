@@ -7,7 +7,6 @@ import com.example.data.model.CenterContactConfig
 import com.example.data.model.CustomerDocument
 import com.example.data.model.DefaultCatalogueSeed
 import com.example.data.model.DefaultCategorySeed
-import com.example.data.model.DefaultNotificationSeed
 import com.example.data.model.DocumentFilterCategory
 import com.example.data.model.DocumentUploadCatalog
 import com.example.data.model.DocumentVerificationStatus
@@ -37,6 +36,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import kotlin.random.Random
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -49,7 +50,7 @@ import kotlinx.coroutines.launch
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
-    data class Success<T>(val data: T) : UiState<T>
+    data class Success<T>(val data: T, val cached: Boolean = false, val guestPreview: Boolean = false, val checkedAt: Long? = null) : UiState<T>
     data class Error(val message: String) : UiState<Nothing>
 }
 
@@ -59,6 +60,7 @@ class AdityaViewModel(
     val currentUserEmail: String?,
     val currentUserDisplayName: String?,
     val currentUserPhone: String? = null,
+    private val cataloguePreferences: android.content.SharedPreferences? = null,
     private val noBackupDirectory: java.io.File? = null
 ) : ViewModel() {
 
@@ -110,9 +112,7 @@ class AdityaViewModel(
     )
 
     // In-session fallback state when login is temporarily bypassed
-    private val _localFallbackServices = MutableStateFlow<List<ServiceItem>>(DefaultCatalogueSeed.services)
     private val _localFallbackCategories = MutableStateFlow<List<ServiceCategoryItem>>(DefaultCategorySeed.categories)
-    private val _localFallbackOrders = MutableStateFlow<List<ServiceOrder>>(emptyList())
     private val _localFallbackProfile = MutableStateFlow(
         UserProfile(
             id = currentUserId,
@@ -144,60 +144,44 @@ class AdityaViewModel(
         initialValue = DefaultCategorySeed.categories
     )
 
-    // Real-time stream of services from shared Firestore (with seamless fallback when login is bypassed)
-    val servicesState: StateFlow<UiState<List<ServiceItem>>> = combine(
-        repository.observeServices()
-            .catch { error ->
-                Log.w(TAG, "Using session catalogue while login is bypassed", error)
-                emit(emptyList())
-            },
-        _localFallbackServices
-    ) { cloudList, localList ->
-        val effective = if (cloudList.isNotEmpty()) {
-            cloudList
-        } else {
-            localList
-        }
-        val sorted = effective.sortedWith(
-            compareBy<ServiceItem> { it.isArchived }
-                .thenByDescending { it.active }
-                .thenBy { it.sortOrder }
-                .thenBy { it.title }
-        )
-        UiState.Success(sorted)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = UiState.Success(DefaultCatalogueSeed.services)
-    )
+    private val catalogueAttempt = MutableStateFlow(0)
+    private var lastCatalogueCheck = cataloguePreferences?.getLong(currentUserId, 0L)?.takeIf { it > 0 }
+    fun retryCatalogue() { catalogueAttempt.value++ }
 
-    // Real-time stream of orders (all orders for admins, customer orders for regular users)
-    val ordersState: StateFlow<UiState<List<ServiceOrder>>> = combine(
-        repository.observeCustomerOrders(currentUserId)
-            .catch { error ->
-                Log.w(TAG, "Using session orders while login is bypassed", error)
-                emit(emptyList())
-            },
-        repository.observeAllOrdersForAdmin()
-            .catch {
-                emit(emptyList())
-            },
-        _localFallbackOrders,
-        _isAdmin
-    ) { customerCloudOrders, adminCloudOrders, localOrders, isAdminUser ->
-        val cloudOrders = if (isAdminUser && adminCloudOrders.isNotEmpty()) {
-            adminCloudOrders
-        } else {
-            customerCloudOrders
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val servicesState: StateFlow<UiState<List<ServiceItem>>> = catalogueAttempt.flatMapLatest {
+        if (currentUserId == "customer_session") {
+            flowOf(UiState.Success(DefaultCatalogueSeed.services, guestPreview = true))
+        } else repository.observeCatalogue().map<Pair<List<ServiceItem>, Boolean>, UiState<List<ServiceItem>>> { (items, cached) ->
+            if (!cached) {
+                lastCatalogueCheck = System.currentTimeMillis().also { cataloguePreferences?.edit()?.putLong(currentUserId, it)?.apply() }
+            }
+            UiState.Success(items, cached = cached, checkedAt = lastCatalogueCheck)
+        }.catch { emit(UiState.Error("Could not refresh the catalogue.")) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val adminWindow = MutableStateFlow(50L)
+    suspend fun searchAdminOrders(reference: String): List<ServiceOrder> {
+        check(_isAdmin.value && repository.isCurrentUser(currentUserId))
+        return kotlinx.coroutines.withTimeout(15_000) { repository.findOrdersByReference(reference) }
+    }
+    fun loadOlderRecords() { adminWindow.value += 50 }
+    private val adminScreenOpen = MutableStateFlow(false)
+    fun setAdminScreenOpen(open: Boolean) { adminScreenOpen.value = open }
+    private val adminAccess = combine(_isAdmin, adminScreenOpen) { admin, open -> admin && open }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val ordersState: StateFlow<UiState<List<ServiceOrder>>> = combine(adminAccess, adminWindow) { admin, limit ->
+        admin to limit
+    }.flatMapLatest { (admin, limit) ->
+        val orders = when {
+            admin -> repository.observeAllOrdersForAdmin(limit)
+            currentUserId == "customer_session" -> flowOf(emptyList())
+            else -> repository.observeCustomerOrders(currentUserId)
         }
-        val combined = (cloudOrders + localOrders).distinctBy { it.id }
-            .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-        UiState.Success(combined)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = UiState.Success(emptyList())
-    )
+        orders.map<List<ServiceOrder>, UiState<List<ServiceOrder>>> { UiState.Success(it) }
+            .catch { emit(UiState.Error("Could not load orders.")) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     // Real-time stream of customer profile (with seamless fallback when login is bypassed)
     val userProfileState: StateFlow<UserProfile?> = combine(
@@ -219,23 +203,15 @@ class AdityaViewModel(
     private val _localFallbackDocuments = MutableStateFlow<List<CustomerDocument>>(emptyList())
     private val _deletedDocumentIds = MutableStateFlow<Set<String>>(emptySet())
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val customerDocumentsState: StateFlow<List<CustomerDocument>> = combine(
-        repository.observeCustomerDocuments(currentUserId)
-            .catch { error ->
-                Log.w(TAG, "Using session documents while login is bypassed", error)
-                emit(emptyList())
-            },
-        repository.observeAllDocumentsForAdmin()
-            .catch { emit(emptyList()) },
+        adminAccess.flatMapLatest { admin ->
+            val docs = if (admin) repository.observeAllDocumentsForAdmin() else repository.observeCustomerDocuments(currentUserId)
+            docs.catch { emit(emptyList()) }
+        },
         _localFallbackDocuments,
-        _deletedDocumentIds,
-        _isAdmin
-    ) { userCloudDocs, adminCloudDocs, localDocs, deletedIds, isAdminUser ->
-        val cloudDocs = if (isAdminUser && adminCloudDocs.isNotEmpty()) {
-            adminCloudDocs
-        } else {
-            userCloudDocs
-        }
+        _deletedDocumentIds
+    ) { cloudDocs, localDocs, deletedIds ->
         // Prefer cloud version over local fallback if same id, unless local was updated more recently
         val mergedById = LinkedHashMap<String, CustomerDocument>()
         for (doc in (localDocs + cloudDocs.filter(DocumentStorageManager::hasPrivateUpload))) {
@@ -261,13 +237,14 @@ class AdityaViewModel(
 
     // --- PUSH NOTIFICATION & INBOX STATE ---
     private val _localFallbackNotifications = MutableStateFlow<List<PushNotificationCampaign>>(
-        DefaultNotificationSeed.initialAnnouncements()
+        emptyList()
     )
     private val _localReadNotificationIds = MutableStateFlow<Set<String>>(emptySet())
     private val _localFcmDevices = MutableStateFlow<List<FcmDeviceRegistration>>(emptyList())
     private val _isSendingNotification = MutableStateFlow(false)
     val isSendingNotification: StateFlow<Boolean> = _isSendingNotification.asStateFlow()
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val customerNotificationsState: StateFlow<List<PushNotificationCampaign>> = combine(
         repository.observeBroadcastAndTopicNotifications()
             .catch { emit(emptyList()) },
@@ -275,13 +252,25 @@ class AdityaViewModel(
             .catch { emit(emptyList()) },
         _localFallbackNotifications
     ) { broadcastCloud, userCloud, localList ->
-        (broadcastCloud + userCloud + localList)
+        (broadcastCloud + userCloud + localList.filter {
+            it.audienceType in listOf("all", "topic") || (it.targetUserId == currentUserId && it.audienceType == "user")
+        })
             .distinctBy { it.id }
             .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+    }.flatMapLatest { campaigns ->
+        kotlinx.coroutines.flow.flow {
+            while (true) {
+                val now = System.currentTimeMillis()
+                val current = campaigns.filter { (it.expiresAt?.toDate()?.time ?: Long.MAX_VALUE) > now }
+                emit(current)
+                val next = current.mapNotNull { it.expiresAt?.toDate()?.time }.minOrNull() ?: break
+                kotlinx.coroutines.delay((next - now).coerceAtLeast(1))
+            }
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = DefaultNotificationSeed.initialAnnouncements()
+        initialValue = emptyList()
     )
 
     val adminNotificationHistoryState: StateFlow<List<PushNotificationCampaign>> = combine(
@@ -295,7 +284,7 @@ class AdityaViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = DefaultNotificationSeed.initialAnnouncements()
+        initialValue = emptyList()
     )
 
     val adminRegisteredDevicesState: StateFlow<List<FcmDeviceRegistration>> = combine(
@@ -332,7 +321,7 @@ class AdityaViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = DefaultNotificationSeed.initialAnnouncements().size
+        initialValue = 0
     )
 
     init {
@@ -494,18 +483,8 @@ class AdityaViewModel(
             draft.delete()
             _latestSubmittedOrder.value = confirmedOrder
             _statusBannerMessage.value = "Order ${confirmedOrder.orderNumber} submitted."
-            viewModelScope.launch {
-                kotlinx.coroutines.yield()
-                linkOrderToReferencedDocuments(confirmedOrder, documentLinks)
-            }
             onOrderConfirmed(confirmedOrder)
         }
-    }
-
-    private fun linkOrderToReferencedDocuments(order: ServiceOrder, documentLinks: List<String>) {
-        val docIdRegex = Regex("\\[DOC:([^\\]]+)\\]")
-        val ids = documentLinks.mapNotNull { docIdRegex.find(it)?.groupValues?.get(1) }.distinct()
-        if (ids.isNotEmpty()) attachDocumentsToExistingOrder(order.id, order.orderNumber, ids, documentLinks)
     }
 
     fun offerUtrDraftRetry(orderId: String) {
@@ -748,7 +727,7 @@ class AdityaViewModel(
         if (!_isAdmin.value) return
         viewModelScope.launch {
             val safeTargetKey = reassignToCategoryKey.ifBlank { "resume" }
-            val currentServices = (servicesState.value as? UiState.Success)?.data ?: _localFallbackServices.value
+            val currentServices = (servicesState.value as? UiState.Success)?.data ?: return@launch
             val affectedServices = currentServices.filter { it.category == categoryKey }
 
             val reassigned = affectedServices.all { service ->
@@ -904,6 +883,7 @@ class AdityaViewModel(
         targetServiceId: String,
         actionLabel: String,
         idempotencyKey: String,
+        expiresInDays: Int = 0,
         onSentSuccess: (PushNotificationCampaign) -> Unit = {}
     ) {
         if (!_isAdmin.value) return
@@ -945,7 +925,8 @@ class AdityaViewModel(
                     deepLinkRoute = deepLinkRoute,
                     targetServiceId = targetServiceId,
                     actionLabel = actionLabel,
-                    idempotencyKey = idempotencyKey
+                    idempotencyKey = idempotencyKey,
+                    expiresInDays = expiresInDays
                 ).getOrThrow()
             }
             _isSendingNotification.value = false
@@ -1157,25 +1138,18 @@ class AdityaViewModel(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val paymentsState: StateFlow<List<PaymentRecord>> = combine(
-        _isAdmin.flatMapLatest { admin ->
-            if (admin) repository.observeAllPaymentsForAdmin() else repository.observeCustomerPayments(currentUserId)
+        combine(adminAccess, adminWindow) { admin, limit -> admin to limit }.flatMapLatest { (admin, limit) ->
+            if (admin) repository.observeAllPaymentsForAdmin(limit) else repository.observeCustomerPayments(currentUserId)
         },
         ordersState,
         paymentSettingsState
     ) { remotePayments, ordersUi, payConfig ->
         val ordersList = (ordersUi as? UiState.Success)?.data.orEmpty()
-        val derivedFromOrders = ordersList.map { order ->
-            ReceiptPdfGenerator.buildPaymentRecordFromOrder(order, payConfig)
-        }
-        val mergedById = linkedMapOf<String, PaymentRecord>()
-        remotePayments.forEach { mergedById[it.effectiveId] = it }
-        derivedFromOrders.forEach { derived ->
-            val alreadyTracked = mergedById.values.any {
-                it.orderId == derived.orderId
-            }
-            if (!alreadyTracked) {
-                mergedById[derived.effectiveId] = derived
-            }
+        val recordedOrderIds = remotePayments.mapTo(hashSetOf()) { it.orderId }
+        val mergedById = remotePayments.associateByTo(linkedMapOf()) { it.effectiveId }
+        ordersList.filter { recordedOrderIds.add(it.id) }.forEach { order ->
+            val derived = ReceiptPdfGenerator.buildPaymentRecordFromOrder(order, payConfig)
+            mergedById[derived.effectiveId] = derived
         }
         mergedById.values.sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
     }.stateIn(
@@ -1284,7 +1258,7 @@ class AdityaViewModel(
                     "", paymentMethod.key, payment.upiIdUsed).getOrThrow()
             }
             draft.delete()
-            val submitted = payment.copy(transactionReference = utr,
+            val submitted = payment.copy(transactionReference = utr, paymentTimestampText = paymentTimestampText.trim(),
                 paymentStatus = PaymentStatusType.PENDING_VERIFICATION.key, updatedAt = Timestamp.now())
             _latestActivePayment.value = submitted
             _statusBannerMessage.value = "Verification pending"

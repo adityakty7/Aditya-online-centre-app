@@ -639,11 +639,13 @@ fun DocumentUploadSystemRootScreen(
                 }
 
                 DocumentUploadStep.UPLOAD_SUCCESS -> {
-                    val uploadedDoc = completedSave ?: return@AnimatedContent
+                    val saved = completedSave ?: return@AnimatedContent
+                    val uploadedDoc = documents.firstOrNull { it.id == saved.id && attachToOrderId in it.attachedOrderIds } ?: saved
                     Screen8UploadSuccess(
                         isHindi = isHindi,
                         uploadedDocument = uploadedDoc,
-                        attachToOrderNumber = "",
+                        attachToOrderNumber = attachToOrderNumber,
+                        linkedToOrder = attachToOrderId.isNotBlank() && attachToOrderId in uploadedDoc.attachedOrderIds,
                         onRetrySend = { currentStep = DocumentUploadStep.REVIEW_AND_UPLOAD },
                         onViewDocument = {
                             activeDocumentId = uploadedDoc.id
@@ -2229,6 +2231,7 @@ private fun Screen8UploadSuccess(
     isHindi: Boolean,
     uploadedDocument: CustomerDocument,
     attachToOrderNumber: String,
+    linkedToOrder: Boolean,
     onRetrySend: () -> Unit,
     onViewDocument: () -> Unit,
     onUploadAnother: () -> Unit,
@@ -2275,6 +2278,15 @@ private fun Screen8UploadSuccess(
                 color = MutedSlate,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center
+            )
+        }
+
+        if (sent && attachToOrderNumber.isNotBlank()) {
+            Text(
+                if (linkedToOrder) {
+                    if (isHindi) "ऑर्डर $attachToOrderNumber से जुड़ा है" else "Linked to order $attachToOrderNumber"
+                } else if (isHindi) "ऑर्डर से जुड़ने की पुष्टि बाकी है" else "Order attachment awaiting confirmation",
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = CrispWhite
             )
         }
 
@@ -3658,7 +3670,7 @@ private fun RealisticDocumentCardCanvasPreview(
 }
 
 @Composable
-private fun FullDocumentViewerDialog(
+internal fun FullDocumentViewerDialog(
     document: CustomerDocument,
     currentUserId: String,
     onDismiss: () -> Unit

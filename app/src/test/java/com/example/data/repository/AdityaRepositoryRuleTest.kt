@@ -642,6 +642,14 @@ class AdityaRepositoryRuleTest : FirestoreEmulatorTestBase() {
         val aliceUid = signInTestUser(ALICE_EMAIL)
         val aliceRepo = AdityaRepository(firestore, auth)
 
+        val docId = "doc_${UUID.randomUUID()}"
+        val upload = aliceRepo.saveOrReplaceCustomerDocument(
+            documentId = docId, customerName = "Alice Sharma", documentTypeKey = "aadhaar_card",
+            documentName = "Test proof", categoryKey = "identity", categoryLabel = "Identity Proof",
+            fileName = "test.pdf", mimeType = "application/pdf", fileSizeBytes = 111L,
+            storagePath = "private_customer_documents/$aliceUid/$docId/test.pdf"
+        ).getOrThrow()
+        val requestId = UUID.randomUUID().toString()
         val createdOrder = withTimeout(DEFAULT_TIMEOUT_MS) {
             aliceRepo.submitOrder(
                 serviceId = sampleService.id,
@@ -649,10 +657,17 @@ class AdityaRepositoryRuleTest : FirestoreEmulatorTestBase() {
                 customerPhone = "9876543210",
                 customerEmail = ALICE_EMAIL,
                 applicantDetailsSummary = "Bihar Scholarship Application",
-                documentLinks = listOf("aadhaar.pdf"),
+                documentLinks = listOf(upload.toOrderAttachmentReference()),
+                requestId = requestId,
                 upiReference = ""
             )
         }.getOrThrow()
+        val retry = aliceRepo.submitOrder(sampleService.id, "Alice Sharma", "9876543210", ALICE_EMAIL,
+            "Bihar Scholarship Application", listOf(upload.toOrderAttachmentReference()), "", requestId).getOrThrow()
+        assertEquals(createdOrder.id, retry.id)
+        assertEquals(listOf(upload.toOrderAttachmentReference()), retry.documentLinks)
+        assertEquals(listOf(retry.id), aliceRepo.getCustomerDocumentById(docId).getOrThrow().attachedOrderIds)
+
 
         val paymentId = "pay_${createdOrder.id}"
         val initiatedRes = withTimeout(DEFAULT_TIMEOUT_MS) {
@@ -726,6 +741,8 @@ class AdityaRepositoryRuleTest : FirestoreEmulatorTestBase() {
             adminRepo.getOrderById(createdOrder.id)
         }.getOrThrow()
         assertEquals("verified", verifiedOrders.paymentStatus)
+        assertTrue(adminRepo.findOrdersByReference(createdOrder.orderNumber).any { it.id == createdOrder.id })
+        assertTrue(adminRepo.findOrdersByReference("T261031094125").any { it.id == createdOrder.id })
         assertNotNull(adminUid)
     }
 

@@ -94,6 +94,7 @@ fun AdminPaymentManagementTab(
     onStatusMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val pdfAction = paymentPdfAction(businessSettings, paymentSettings, onStatusMessage)
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var statusFilter by rememberSaveable(initialStatusFilter) { mutableStateOf(initialStatusFilter) }
@@ -519,35 +520,8 @@ fun AdminPaymentManagementTab(
                         refundReason
                     )
                 },
-                onDownloadPdf = {
-                    val res = ReceiptPdfGenerator.generateReceiptPdf(
-                        context = context,
-                        payment = payment,
-                        businessSettings = businessSettings,
-                        paymentSettings = paymentSettings,
-                        saveToPublicDownloads = true
-                    )
-                    res.fold(
-                        onSuccess = { gen ->
-                            onStatusMessage("Receipt PDF generated: ${gen.pdfFile.name}")
-                        },
-                        onFailure = { e ->
-                            onStatusMessage("PDF Error: ${e.localizedMessage}")
-                        }
-                    )
-                },
-                onSharePdf = {
-                    val res = ReceiptPdfGenerator.generateReceiptPdf(
-                        context = context,
-                        payment = payment,
-                        businessSettings = businessSettings,
-                        paymentSettings = paymentSettings,
-                        saveToPublicDownloads = false
-                    )
-                    res.onSuccess { gen ->
-                        ReceiptPdfGenerator.shareReceiptPdf(context, payment, gen)
-                    }
-                }
+                onDownloadPdf = { pdfAction(payment, false) },
+                onSharePdf = { pdfAction(payment, true) }
             )
         }
     }

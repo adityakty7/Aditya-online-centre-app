@@ -199,6 +199,7 @@ fun HomeCatalogueScreen(
     defaultCustomerName: String = "",
     defaultCustomerPhone: String = "",
     defaultCustomerAddress: String = "Kateya, Gopalganj, Bihar",
+    onRetryCatalogue: () -> Unit = {},
     canPlaceOrder: Boolean = true,
     onSignInRequired: () -> Unit = {},
     onQuickWhatsAppOrder: (
@@ -497,7 +498,7 @@ fun HomeCatalogueScreen(
         val q = searchQuery.trim().lowercase().replace(catalogueWhitespace, " ")
         val rawList = when (servicesState) {
             is UiState.Success -> {
-                servicesState.data.ifEmpty { DefaultCatalogueSeed.services }
+                servicesState.data
             }
             else -> emptyList()
         }
@@ -535,7 +536,7 @@ fun HomeCatalogueScreen(
                         item.category.equals(selectedCategoryKey, ignoreCase = true)
                 }
 
-                val matchesQuery = q.isEmpty() || matchesIncomeCertificateAlias(q, item.title, item.titleHi) ||
+                val matchesQuery = q.isEmpty() || matchesCatalogueAlias(q, item.title, item.titleHi) ||
                     item.title.lowercase().contains(q) ||
                     item.titleHi.lowercase().contains(q) ||
                     item.shortDescription.lowercase().contains(q) ||
@@ -578,6 +579,9 @@ fun HomeCatalogueScreen(
         handleBackFromCategoryServices()
     }
 
+    val showCatalogueSource = servicesState is UiState.Success && (servicesState.cached || servicesState.guestPreview)
+    val categoryGridIndex = 3 + (if (isAdmin) 1 else 0) + (if (showCatalogueSource) 1 else 0)
+
     val handleSelectShortcut: (HomeServiceShortcutSpec) -> Unit = { spec ->
         val now = SystemClock.uptimeMillis()
         val isDuplicateRapidTap = lastCategoryNavTargetId == spec.id && (now - lastCategoryNavTimestampMs) < 350L
@@ -590,8 +594,7 @@ fun HomeCatalogueScreen(
 
         if (!isDuplicateRapidTap) {
             coroutineScope.launch {
-                val gridIdx = if (isAdmin) 4 else 3
-                runCatching { listState.animateScrollToItem(gridIdx) }
+                runCatching { listState.animateScrollToItem(categoryGridIndex) }
             }
         }
     }
@@ -602,8 +605,7 @@ fun HomeCatalogueScreen(
         onSearchQueryChange("")
         onSelectCategoryKey("all")
         coroutineScope.launch {
-            val targetIdx = if (isAdmin) 4 else 3
-            runCatching { listState.animateScrollToItem(targetIdx) }
+            runCatching { listState.animateScrollToItem(categoryGridIndex) }
         }
     }
 
@@ -619,8 +621,7 @@ fun HomeCatalogueScreen(
         onSelectCategoryKey("all")
         if (!isDuplicateRapidTap) {
             coroutineScope.launch {
-                val targetIdx = if (isAdmin) 4 else 3
-                runCatching { listState.animateScrollToItem(targetIdx) }
+                runCatching { listState.animateScrollToItem(categoryGridIndex) }
             }
         }
     }
@@ -651,7 +652,10 @@ fun HomeCatalogueScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { query ->
-                            if (query.isNotEmpty()) activeShortcutSpec = null
+                            if (query.isNotBlank()) {
+                                activeShortcutSpec = null
+                                if (selectedCategoryKey != "all") onSelectCategoryKey("all")
+                            }
                             onSearchQueryChange(query)
                         },
                         modifier = Modifier
@@ -704,8 +708,24 @@ fun HomeCatalogueScreen(
                 }
             }
 
+            if (servicesState is UiState.Success && (servicesState.cached || servicesState.guestPreview)) {
+                item(key = "catalogue_source") {
+                    Column {
+                        Text(when {
+                            servicesState.guestPreview -> if (isHindi) "सेवाओं का पूर्वावलोकन · मौजूदा उपलब्धता के लिए साइन इन करें" else "Guest catalogue · Sign in for current availability"
+                            else -> {
+                                val time = servicesState.checkedAt?.let { java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it)) }
+                                if (isHindi) "फ़ोन पर सेव सूची" + (time?.let { " · अंतिम जाँच $it" } ?: "")
+                                else "Cached catalogue" + (time?.let { " · Last checked $it" } ?: "")
+                            }
+                        }, color = CrispWhite)
+                        if (servicesState.cached) TextButton(onClick = onRetryCatalogue) { Text(if (isHindi) "फिर कोशिश करें" else "Retry") }
+                    }
+                }
+            }
+            val browsing = searchQuery.isBlank()
             // 2. Discreet Admin Toolbar (Only visible to authorized admins; kept compact so it never dominates the customer Home screen)
-            if (isAdmin) {
+            if (browsing && isAdmin) {
                 item(key = "admin_toolbar") {
                     DiscreetAdminToolbar(
                         isHindi = isHindi,
@@ -734,14 +754,14 @@ fun HomeCatalogueScreen(
                 }
             }
 
-            item(key = "promotional_banner") {
+            if (browsing) item(key = "promotional_banner") {
                 PopularServicesHeader(
                     isHindi = isHindi,
                     onExploreAllServicesClick = handleExploreAllServices
                 )
             }
 
-            item(key = "quick_access_circular_row") {
+            if (browsing) item(key = "quick_access_circular_row") {
                 PopularServiceLinks(
                     shortcuts = quickAccessShortcuts,
                     selectedShortcutId = activeShortcutSpec?.id,
@@ -750,7 +770,7 @@ fun HomeCatalogueScreen(
                 )
             }
 
-            serviceCategoryGrid(
+            if (browsing) serviceCategoryGrid(
                 categories = otherCategories,
                 selectedShortcutId = activeShortcutSpec?.id,
                 selectedCategoryKey = selectedCategoryKey,
@@ -761,7 +781,7 @@ fun HomeCatalogueScreen(
                 onViewAllClick = handleViewAllServices
             )
 
-            item(key = "special_support_card_section") {
+            if (browsing) item(key = "special_support_card_section") {
                 SpecialSupportHighlightCard(
                     isHindi = isHindi,
                     onClick = {
@@ -856,7 +876,7 @@ fun HomeCatalogueScreen(
             }
 
             // 8. Category Navigation Header (with Back button & Category Heading), Scrollable Category Filter Chips & Active Filter Indicator
-            item(key = "category_chips_row") {
+            if (browsing) item(key = "category_chips_row") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (isCategoryOrViewAllNavigationActive) {
                         val activeCatItem = dynamicCategories.firstOrNull {
@@ -1152,6 +1172,7 @@ fun HomeCatalogueScreen(
                             )
                             Text(
                                 text = when {
+                                    searchQuery.isNotBlank() -> if (isHindi) "खोज परिणाम" else "Search results"
                                     activeShortcutSpec != null -> activeShortcutSpec!!.localizedLabel(isHindi)
                                     selectedCategoryKey.equals("all", ignoreCase = true) -> {
                                         if (isHindi) "ऑनलाइन सेवाएं (Online Catalogue)" else "Available Online Services"
@@ -1240,6 +1261,7 @@ fun HomeCatalogueScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
+                                TextButton(onClick = onRetryCatalogue) { Text(if (isHindi) "फिर कोशिश करें" else "Retry") }
                                 Text(
                                     text = servicesState.message,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -3112,3 +3134,16 @@ internal fun matchesIncomeCertificateAlias(query: String, title: String, titleHi
     query in incomeCertificateAliases &&
         (incomeCertificateTitle.containsMatchIn(title) ||
             (titleHi.split(hindiTitleSeparators).contains("आय") && titleHi.contains("प्रमाण")))
+
+
+internal fun matchesCatalogueAlias(query: String, title: String, titleHi: String): Boolean {
+    if (matchesIncomeCertificateAlias(query, title, titleHi)) return true
+    val name = "$title $titleHi".lowercase()
+    return when (query) {
+        "jati", "jaati", "जाति" -> ("caste" in name || "जाति" in name) && ("certificate" in name || "प्रमाण" in name)
+        "niwas", "nivas", "निवास", "domicile" -> listOf("residence", "domicile", "निवास", "आवासीय").any { it in name }
+        "pan correction", "pan sudhar", "पैन सुधार" -> ("pan" in name || "पैन" in name) &&
+            listOf("correct", "update", "सुधार", "संशोधन").any { it in name }
+        else -> false
+    }
+}

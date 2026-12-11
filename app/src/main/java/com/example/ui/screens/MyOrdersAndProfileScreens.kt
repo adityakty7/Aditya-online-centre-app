@@ -431,7 +431,10 @@ fun OrderDetailScreen(
         deliveryFileUrl: String,
         rejectionOrCancelReason: String
     ) -> Unit,
+    documents: List<com.example.data.model.CustomerDocument> = emptyList(),
+    currentUserId: String = "",
     paymentConfig: com.example.data.model.PaymentSettingsConfig? = null,
+    paymentRecord: com.example.data.model.PaymentRecord? = null,
     contactConfig: CenterContactConfig = CenterContactConfig(),
     onOpenDocumentUploadForOrder: (orderId: String, orderNumber: String) -> Unit = { _, _ -> },
     onOpenDigitalReceiptFlow: (order: ServiceOrder, initialStep: Int) -> Unit = { _, _ -> }
@@ -448,6 +451,14 @@ fun OrderDetailScreen(
     var adminNotesInput by remember(order.adminNotes) { mutableStateOf(order.adminNotes) }
     var adminReasonInput by remember(order.rejectionOrCancelReason) { mutableStateOf(order.rejectionOrCancelReason) }
     var adminDeliveryUrlInput by remember(order.deliveryFileUrl) { mutableStateOf(order.deliveryFileUrl) }
+
+    var previewId by remember(order.id) { mutableStateOf("") }
+    val linkedDocs = remember(documents, order.userId) {
+        documents.filter { it.userId == order.userId && com.example.data.repository.DocumentStorageManager.hasPrivateUpload(it) }.associateBy { it.id }
+    }
+    linkedDocs[previewId]?.let { doc ->
+        FullDocumentViewerDialog(doc, currentUserId) { previewId = "" }
+    }
 
     val canonicalOrderStatus = OrderStatusType.fromKey(order.status)
     val historyEntries = remember(
@@ -851,7 +862,10 @@ fun OrderDetailScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     order.documentLinks.forEach { doc ->
-                        Text(
+                        val linked = linkedDocs[com.example.data.model.attachmentDocumentId(doc)]
+                        if (linked != null) TextButton(onClick = { previewId = linked.id }) {
+                            Text(if (isHindi) "फ़ाइल खोलें · ${linked.documentName}" else "Open file · ${linked.documentName}")
+                        } else Text(
                             text = "• $doc",
                             style = MaterialTheme.typography.bodyMedium,
                             color = ElectricCyan
@@ -926,8 +940,9 @@ fun OrderDetailScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = upiInput,
-                            onValueChange = { upiInput = it.take(40) },
-                            label = { Text("12-Digit UPI UTR") },
+                            onValueChange = { upiInput = it.take(50) },
+                            label = { Text("UTR / UPI Ref ID") },
+                            supportingText = { Text(if (isHindi) "6–50 अंग्रेज़ी अक्षर या अंक" else "6–50 letters or digits from your UPI app") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
@@ -938,6 +953,7 @@ fun OrderDetailScreen(
                             onClick = {
                                 onSubmitUpiReference(order.id, upiInput)
                             },
+                            enabled = com.example.data.model.isValidUpiReference(upiInput),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -973,7 +989,7 @@ fun OrderDetailScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isHindi) "आधिकारिक बिल रसीद (PDF) देखें / सेव करें" else "View & Save Official PDF Receipt",
+                        text = (paymentRecord ?: com.example.data.repository.ReceiptPdfGenerator.buildPaymentRecordFromOrder(order)).documentTitle(isHindi) + " (PDF)",
                         fontWeight = FontWeight.Bold,
                         color = NeonOrange,
                         maxLines = 1,
@@ -983,6 +999,7 @@ fun OrderDetailScreen(
 
                 if (showOrderReceiptDialog) {
                     OrderReceiptPreviewDialog(
+                            paymentRecord = paymentRecord,
                         order = order,
                         isHindi = isHindi,
                         contactConfig = contactConfig,

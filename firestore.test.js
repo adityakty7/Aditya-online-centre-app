@@ -480,6 +480,10 @@ test("13. Push notification authorization: only admin can create/update notifica
       )
   );
 
+  const expiring = adminDb.collection("notifications").doc("notif_expiring");
+  await assertSucceeds(expiring.set(makeValidNotificationCampaign({ expiresAt: new Date(Date.now() + 86400000) })));
+  await assertFails(expiring.update({ expiresAt: "tomorrow" }));
+
   // Both Alice and Bob can read broadcast/topic notifications
   await assertSucceeds(aliceDb.collection("notifications").doc("notif_topic_1").get());
   await assertSucceeds(bobDb.collection("notifications").doc("notif_topic_1").get());

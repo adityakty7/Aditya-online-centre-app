@@ -1632,6 +1632,7 @@ fun OrderConfirmationScreen(
     isHindi: Boolean,
     onTrackOrder: (ServiceOrder) -> Unit,
     onBackToHome: () -> Unit,
+    paymentRecord: com.example.data.model.PaymentRecord? = null,
     contactConfig: CenterContactConfig = CenterContactConfig(),
     onOpenDigitalReceiptFlow: (ServiceOrder, Int) -> Unit = { _, _ -> }
 ) {
@@ -1872,7 +1873,7 @@ fun OrderConfirmationScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isHindi) "आधिकारिक बिल रसीद (PDF) देखें / डाउनलोड करें" else "View & Download Official PDF Receipt",
+                            text = (paymentRecord ?: com.example.data.repository.ReceiptPdfGenerator.buildPaymentRecordFromOrder(order)).documentTitle(isHindi) + " (PDF)",
                             fontWeight = FontWeight.Bold,
                             color = LuminousPurple,
                             maxLines = 1,
@@ -1882,6 +1883,7 @@ fun OrderConfirmationScreen(
 
                     if (showReceiptModal) {
                         OrderReceiptPreviewDialog(
+                            paymentRecord = paymentRecord,
                             order = order,
                             isHindi = isHindi,
                             contactConfig = contactConfig,

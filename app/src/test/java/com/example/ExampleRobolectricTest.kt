@@ -606,20 +606,15 @@ class ExampleRobolectricTest {
         assertNotNull(label)
 
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val pdfFile = com.example.ui.components.OfficialReceiptPdfGenerator.generateReceiptPdfFile(
-            context = context,
-            order = ServiceOrder(
-                orderNumber = "AOC-2026-9901",
-                customerName = "Aditya Kumar",
-                customerPhone = "9876543210",
-                serviceTitleSnapshot = "Bihar Police Online Form",
-                priceSnapshot = 80L,
-                paymentStatus = "verified",
-                status = "completed"
-            )
-        )
-        assertNotNull(pdfFile)
-        assertTrue(pdfFile!!.exists())
+        val order = ServiceOrder(id = "ord_dummy_pdf", orderNumber = "AOC-2026-9901",
+            customerName = "Test Customer", serviceTitleSnapshot = "Test Service", priceSnapshot = 80L,
+            paymentStatus = "verified", status = "completed")
+        val generator = com.example.data.repository.ReceiptPdfGenerator
+        val payment = generator.buildPaymentRecordFromOrder(order)
+        assertEquals(order.id, payment.orderId)
+        assertEquals("Paid Receipt", payment.documentTitle())
+        context.contentResolver.acquireContentProviderClient("${context.packageName}.fileprovider")?.close()
+        assertTrue(generator.generateReceiptPdf(context, payment, saveToPublicDownloads = false).getOrThrow().pdfFile.exists())
     }
 
     @Test
@@ -867,7 +862,7 @@ class ExampleRobolectricTest {
                     onSeedDefaultCatalogue = {},
                     onOpenOrderDetail = {},
                     onAdminQuickUpdateOrder = { _, _, _, _, _ -> },
-                    onSendPushNotification = { title, message, _, category, audienceType, _, _, _, _, deepLinkRoute, targetServiceId, _, _ ->
+                    onSendPushNotification = { title, message, _, category, audienceType, _, _, _, _, deepLinkRoute, targetServiceId, _, _, _ ->
                         sentTitle = title
                         sentMessage = message
                         sentCategory = category
@@ -1180,6 +1175,10 @@ class ExampleRobolectricTest {
                 paymentStatus = com.example.data.model.PaymentStatusType.INITIATED.key
             )
 
+        val document = com.example.data.model.CustomerDocument(
+            id = "doc_a", documentId = "doc_a", userId = "cust_1", documentName = "Address proof",
+            fileName = "proof.pdf", fileSizeBytes = 128, storagePath = "private_customer_documents/cust_1/doc_a/proof.pdf"
+        )
         // 1. Verify Real PDF Receipt Generation & CSV Export
         val pdfResult = com.example.data.repository.ReceiptPdfGenerator.generateReceiptPdf(
             context = context,
@@ -1192,6 +1191,17 @@ class ExampleRobolectricTest {
         val generatedPdf = pdfResult.getOrThrow()
         assertTrue("Generated PDF file must exist on disk", generatedPdf.pdfFile.exists())
         assertTrue("Generated PDF file must be non-empty", generatedPdf.pdfFile.length() > 100L)
+
+        assertEquals("content", generatedPdf.shareUri.scheme)
+        val provider = context.packageManager.resolveContentProvider("${context.packageName}.fileprovider", 0)
+        assertNotNull(provider)
+        assertFalse(provider!!.exported)
+        assertTrue(provider.grantUriPermissions)
+        assertEquals("Payment Summary", currentPaymentRecord.documentTitle())
+        assertEquals("Paid Receipt", currentPaymentRecord.copy(paymentStatus = "paid").documentTitle())
+        context.contentResolver.openInputStream(generatedPdf.shareUri)!!.use { input ->
+            assertEquals("%PDF-", String(ByteArray(5).also { assertEquals(5, input.read(it)) }))
+        }
 
         val csvResult = com.example.data.repository.ReceiptPdfGenerator.exportPaymentsCsvReport(
             context = context,
@@ -1210,7 +1220,7 @@ class ExampleRobolectricTest {
                     service = scholarshipService.copy(title = "Bihar Scholarship Form", price = 150L),
                     activeOrder = null,
                     activePayment = activePaymentState,
-                    customerDocuments = emptyList(),
+                    customerDocuments = listOf(document, document.copy(id = "doc_local", storagePath = "")),
                     businessSettings = businessSettings,
                     paymentSettings = paymentSettings,
                     language = com.example.data.model.AppLanguage.ENGLISH,
@@ -1219,7 +1229,8 @@ class ExampleRobolectricTest {
                     defaultCustomerEmail = "rohan@adityaonline.in",
                     isAdminUser = true,
                     initialStepNumber = 1,
-                    onInitiateOrderAndPayment = submit@{ name, phone, email, _, _, discount, coupon, method, onCreated ->
+                    onInitiateOrderAndPayment = submit@{ name, phone, email, _, links, discount, coupon, method, onCreated ->
+                        assertEquals(listOf(document.toOrderAttachmentReference()), links)
                         if (++attempts == 1) return@submit
                         val createdOrder = ServiceOrder(
                             id = "ord_test_pay_1",
@@ -1280,6 +1291,9 @@ class ExampleRobolectricTest {
 
         // Screen 2: Order Summary
         composeTestRule.onNodeWithTag("payment_screen_2_order_summary").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("payment_screen_2_order_summary")
+            .performScrollToNode(androidx.compose.ui.test.hasText("Address proof · proof.pdf"))
+        composeTestRule.onNodeWithText("Address proof · proof.pdf").performClick()
         composeTestRule.onNodeWithTag("payment_screen_2_order_summary")
             .performScrollToNode(hasTestTag("payment_screen2_continue_button"))
         composeTestRule.onNodeWithTag("payment_screen2_continue_button").performClick()

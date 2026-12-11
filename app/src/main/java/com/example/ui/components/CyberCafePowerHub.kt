@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
-import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -1903,128 +1902,21 @@ fun DynamicUpiQrAndPayCard(
 // ============================================================================
 // 8. OFFICIAL PDF BILL / RECEIPT GENERATOR & PREVIEW DIALOG
 // ============================================================================
-object OfficialReceiptPdfGenerator {
-    fun generateReceiptPdfFile(
-        context: Context,
-        order: ServiceOrder,
-        contactConfig: CenterContactConfig = CenterContactConfig()
-    ): File? {
-        val safeOrderNo = order.orderNumber.ifBlank { "ORDER" }.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        val outFile = File(context.cacheDir, "Receipt_${safeOrderNo}.pdf")
-        val dateStr = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(
-            order.createdAt?.toDate() ?: Date()
-        )
-
-        val generatedByNative = runCatching {
-            val pdf = PdfDocument()
-            val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-            val page = pdf.startPage(pageInfo)
-            val canvas = page.canvas
-
-            val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.rgb(12, 24, 52)
-            }
-            canvas.drawRect(0f, 0f, 595f, 125f, headerPaint)
-
-            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.WHITE
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                textSize = 24f
-            }
-            canvas.drawText("ADITYA ONLINE CENTER", 36f, 52f, titlePaint)
-
-            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.rgb(255, 138, 30)
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                textSize = 13f
-            }
-            canvas.drawText("Digital Cyber Cafe & CSC Services • Main Market, Kateya, Bihar - 841437", 36f, 78f, subPaint)
-
-            val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.rgb(210, 222, 240)
-                textSize = 12f
-            }
-            canvas.drawText("Phone / WhatsApp: +91 ${contactConfig.whatsappNumber}  |  Email: ${contactConfig.email}", 36f, 102f, metaPaint)
-
-            val bodyBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.BLACK
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                textSize = 15f
-            }
-            val bodyRegular = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.DKGRAY
-                textSize = 13f
-            }
-
-            canvas.drawText("OFFICIAL SERVICE RECEIPT / INVOICE", 36f, 168f, bodyBold)
-            canvas.drawText("Receipt / Order No: ${order.orderNumber}", 36f, 198f, bodyBold)
-            canvas.drawText("Date: $dateStr", 36f, 220f, bodyRegular)
-
-            val linePaint = Paint().apply {
-                color = android.graphics.Color.LTGRAY
-                strokeWidth = 1.5f
-            }
-            canvas.drawLine(36f, 238f, 559f, 238f, linePaint)
-
-            canvas.drawText("Customer Details:", 36f, 268f, bodyBold)
-            canvas.drawText("Applicant Name: ${order.customerName}", 36f, 292f, bodyRegular)
-            canvas.drawText("Mobile Number: ${order.customerPhone}", 36f, 314f, bodyRegular)
-            if (order.customerEmail.isNotBlank()) {
-                canvas.drawText("Email: ${order.customerEmail}", 36f, 336f, bodyRegular)
-            }
-
-            canvas.drawLine(36f, 358f, 559f, 358f, linePaint)
-
-            canvas.drawText("Service & Payment Summary:", 36f, 388f, bodyBold)
-            canvas.drawText("Service Ordered: ${order.serviceTitleSnapshot}", 36f, 414f, bodyRegular)
-            canvas.drawText("Total Service Fee: Rs. ${order.priceSnapshot}/-", 36f, 438f, bodyBold)
-            canvas.drawText("Payment Status: ${order.paymentStatus.uppercase()}", 36f, 462f, bodyRegular)
-            canvas.drawText("Order Status: ${order.status.uppercase()}", 36f, 486f, bodyRegular)
-            if (order.upiReference.isNotBlank()) {
-                canvas.drawText("UPI / UTR Ref: ${order.upiReference}", 36f, 510f, bodyRegular)
-            }
-
-            canvas.drawLine(36f, 545f, 559f, 545f, linePaint)
-            canvas.drawText("Thank you for choosing Aditya Online Center, Kateya!", 36f, 580f, bodyBold)
-            canvas.drawText("This is a computer-generated digital receipt.", 36f, 602f, bodyRegular)
-
-            pdf.finishPage(page)
-            FileOutputStream(outFile).use { fos ->
-                pdf.writeTo(fos)
-            }
-            pdf.close()
-            outFile.exists() && outFile.length() > 0L
-        }.getOrDefault(false)
-
-        if (!generatedByNative) {
-            runCatching {
-                val fallbackPdfContent = """
-                    %PDF-1.4
-                    1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
-                    2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
-                    3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj
-                    % ADITYA ONLINE CENTER RECEIPT: ${order.orderNumber} | ${order.customerName} | Rs.${order.priceSnapshot} | $dateStr
-                    %%EOF
-                """.trimIndent()
-                outFile.writeText(fallbackPdfContent)
-            }
-        }
-        return if (outFile.exists()) outFile else null
-    }
-}
-
 @Composable
 fun OrderReceiptPreviewDialog(
     order: ServiceOrder,
     isHindi: Boolean,
     contactConfig: CenterContactConfig = CenterContactConfig(),
+    paymentRecord: com.example.data.model.PaymentRecord? = null,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
+    val payment = paymentRecord?.takeIf { it.orderId == order.id }
+        ?: com.example.data.repository.ReceiptPdfGenerator.buildPaymentRecordFromOrder(order)
     var pdfSavedMessage by remember { mutableStateOf<String?>(null) }
-    val dateFormatted = remember(order.createdAt) {
-        SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(order.createdAt?.toDate() ?: Date())
+    val pdfAction = com.example.ui.screens.paymentPdfAction(contactConfig, com.example.data.model.PaymentSettingsConfig()) {
+        pdfSavedMessage = it
     }
+    val dateFormatted = payment.formattedDateTime()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -2100,7 +1992,7 @@ fun OrderReceiptPreviewDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = if (isHindi) "रसीद संख्या (Order ID)" else "Receipt / Order ID",
+                                text = payment.documentTitle(isHindi),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -2180,15 +2072,16 @@ fun OrderReceiptPreviewDialog(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "₹${order.priceSnapshot}",
+                                text = "₹${payment.finalPayableAmount}",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = StatusVerifiedGreen
                             )
                         }
-                        if (order.upiReference.isNotBlank()) {
+                        Text(payment.parsedStatus.labelEn, color = MaterialTheme.colorScheme.onSurface)
+                        if (payment.transactionReference.isNotBlank()) {
                             Text(
-                                text = "UTR / Ref: ${order.upiReference}",
+                                text = "UTR / Ref: ${payment.transactionReference}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
                                 color = ElectricCyan
@@ -2211,19 +2104,7 @@ fun OrderReceiptPreviewDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
-                        onClick = {
-                            val file = OfficialReceiptPdfGenerator.generateReceiptPdfFile(
-                                context = context,
-                                order = order,
-                                contactConfig = contactConfig
-                            )
-                            pdfSavedMessage = if (file != null) {
-                                if (isHindi) "✓ पीडीएफ रसीद (${file.name}) जनरेट और सेव हो गई!"
-                                else "✓ Official PDF Receipt (${file.name}) saved!"
-                            } else {
-                                if (isHindi) "रसीद सेव हो गई।" else "Receipt saved."
-                            }
-                        },
+                        onClick = { pdfAction(payment, false) },
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, ElectricCyan),
                         modifier = Modifier
@@ -2233,7 +2114,7 @@ fun OrderReceiptPreviewDialog(
                         Icon(imageVector = Icons.Default.Print, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isHindi) "PDF रसीद सेव करें" else "Save PDF Receipt",
+                            text = if (isHindi) "PDF सेव करें" else "Save PDF",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = ElectricCyan
@@ -2241,26 +2122,7 @@ fun OrderReceiptPreviewDialog(
                     }
 
                     Button(
-                        onClick = {
-                            val receiptText = buildString {
-                                appendLine("*🧾 ADITYA ONLINE CENTER - OFFICIAL RECEIPT*")
-                                appendLine("Main Market, Kateya, Bihar - 841437")
-                                appendLine("--------------------------------")
-                                appendLine("*Order / Receipt ID:* ${order.orderNumber}")
-                                appendLine("*Date:* $dateFormatted")
-                                appendLine("*Customer:* ${order.customerName} (${order.customerPhone})")
-                                appendLine("*Service:* ${order.serviceTitleSnapshot}")
-                                appendLine("*Amount:* ₹${order.priceSnapshot}")
-                                appendLine("*Status:* ${order.status.uppercase()}")
-                                if (order.upiReference.isNotBlank()) {
-                                    appendLine("*UPI Ref:* ${order.upiReference}")
-                                }
-                                appendLine("--------------------------------")
-                                append("Thank you for choosing Aditya Online Center!")
-                            }
-                            val waUrl = "https://wa.me/${contactConfig.normalizedWhatsAppPhone()}?text=${Uri.encode(receiptText)}"
-                            launchExternalUriSafely(context, waUrl)
-                        },
+                        onClick = { pdfAction(payment, true) },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = WhatsAppBrandGreen,
@@ -2273,7 +2135,7 @@ fun OrderReceiptPreviewDialog(
                         Icon(imageVector = Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isHindi) "WhatsApp रसीद" else "WhatsApp Receipt",
+                            text = if (isHindi) "PDF साझा करें" else "Share PDF",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )

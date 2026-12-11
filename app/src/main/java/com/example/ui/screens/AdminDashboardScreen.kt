@@ -328,9 +328,13 @@ fun AdminDashboardScreen(
         deepLinkRoute: String,
         targetServiceId: String,
         actionLabel: String,
-        idempotencyKey: String
-    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        idempotencyKey: String,
+        expiresInDays: Int
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
     payments: List<PaymentRecord> = emptyList(),
+    recordLimit: Long = 50,
+    onLoadOlderRecords: () -> Unit = {},
+    onFindOrder: suspend (String) -> List<ServiceOrder> = { emptyList() },
     paymentSettings: PaymentSettingsConfig = PaymentSettingsConfig(),
     onVerifyOrUpdatePayment: (
         paymentId: String,
@@ -593,6 +597,13 @@ fun AdminDashboardScreen(
             }
         }
 
+        if (activeTab == AdminDashboardTab.OVERVIEW || activeTab == AdminDashboardTab.PAYMENTS) {
+            if (maxOf(orders.size, payments.size) >= recordLimit) {
+                TextButton(onClick = onLoadOlderRecords) {
+                    Text(if (isHindi) "हाल के $recordLimit रिकॉर्ड · पुराने लोड करें" else "Latest $recordLimit records · Load older")
+                }
+            }
+        }
         // Active Tab Content
         Box(modifier = Modifier.fillMaxSize()) {
             when (activeTab) {
@@ -601,6 +612,7 @@ fun AdminDashboardScreen(
                         services = services,
                         categories = effectiveCategories,
                         orders = orders,
+                        onFindOrder = onFindOrder,
                         pendingPaymentCount = payments.count { it.parsedStatus == PaymentStatusType.PENDING_VERIFICATION },
                         onReviewPayments = {
                             pendingPaymentsOnly = true
@@ -757,6 +769,7 @@ private fun AdminOverviewTab(
     services: List<ServiceItem>,
     categories: List<ServiceCategoryItem>,
     orders: List<ServiceOrder>,
+    onFindOrder: suspend (String) -> List<ServiceOrder>,
     pendingPaymentCount: Int,
     onReviewPayments: () -> Unit,
     isHindi: Boolean,
@@ -782,7 +795,20 @@ private fun AdminOverviewTab(
         ) }
     }
     var onlyPending by rememberSaveable { mutableStateOf(false) }
-    val visibleOrders = if (onlyPending) pendingOrders else orders.take(10)
+    var missingDocsOnly by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var searchResults by remember(query) { mutableStateOf<List<ServiceOrder>?>(null) }
+    var searchError by remember(query) { mutableStateOf(false) }
+    var searching by remember(query) { mutableStateOf(false) }
+    val missingDocs = remember(orders) { orders.filter { OrderStatusType.fromKey(it.status) == OrderStatusType.DOCUMENT_REQUIRED } }
+    val visibleOrders = searchResults ?: when {
+        query.isNotBlank() -> orders.filter {
+            it.orderNumber.contains(query.trim(), true) || it.id.contains(query.trim(), true) || it.upiReference.contains(query.trim(), true)
+        }
+        missingDocsOnly -> missingDocs
+        onlyPending -> pendingOrders
+        else -> orders
+    }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -816,7 +842,21 @@ private fun AdminOverviewTab(
                     subtitle = if (isHindi) "ऑर्डर देखें" else "Open order queue",
                     icon = Icons.Default.History, accentColor = StatusPendingAmber,
                     modifier = Modifier.fillMaxWidth(), onClick = {
+                        query = ""
+                        missingDocsOnly = false
                         onlyPending = true
+                        scope.launch { listState.scrollToItem(2) }
+                    }
+                )
+                AdminMetricSummaryCard(
+                    title = if (isHindi) "दस्तावेज़ चाहिए" else "Documents required",
+                    value = missingDocs.size.toString(),
+                    subtitle = if (isHindi) "ऑर्डर देखें" else "Orders awaiting customer documents",
+                    icon = Icons.Default.Description, accentColor = StatusPendingAmber,
+                    modifier = Modifier.fillMaxWidth(), onClick = {
+                        query = ""
+                        onlyPending = false
+                        missingDocsOnly = true
                         scope.launch { listState.scrollToItem(2) }
                     }
                 )
@@ -988,6 +1028,31 @@ private fun AdminOverviewTab(
         }
 
         // 3. Recent Customer Orders & Manual UPI Verification
+        item(key = "order_lookup") {
+            Column {
+                OutlinedTextField(value = query, onValueChange = { query = it.take(128) },
+                    label = { Text(if (isHindi) "ऑर्डर नंबर या UTR" else "Order number or UTR") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true)
+                if (query.isNotBlank()) TextButton(enabled = !searching, onClick = {
+                    val reference = query
+                    scope.launch {
+                        searching = true
+                        try {
+                            val matches = onFindOrder(reference)
+                            if (query == reference) { searchResults = matches; searchError = false }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+                            if (query == reference) searchError = true
+                        } catch (_: Exception) {
+                            if (query == reference) searchError = true
+                        } finally {
+                            if (query == reference) searching = false
+                        }
+                    }
+                }) { Text(if (isHindi) "पूरे इतिहास में खोजें" else "Search all records") }
+                if (searchError) Text(if (isHindi) "खोज पूरी नहीं हुई। फिर कोशिश करें।" else "Search failed. Try again.")
+            }
+        }
         item(key = "recent_orders_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -995,12 +1060,14 @@ private fun AdminOverviewTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    if (onlyPending) { if (isHindi) "लंबित ऑर्डर" else "Pending orders" }
+                    if (query.isNotBlank()) { if (isHindi) "खोज परिणाम" else "Search results" }
+                    else if (missingDocsOnly) { if (isHindi) "दस्तावेज़ चाहिए" else "Documents required" }
+                    else if (onlyPending) { if (isHindi) "लंबित ऑर्डर" else "Pending orders" }
                     else { if (isHindi) "हाल के ऑर्डर" else "Recent orders" },
                     modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Color.White
                 )
-                if (onlyPending) {
-                    TextButton(onClick = { onlyPending = false }) { Text(if (isHindi) "हाल के देखें" else "Show recent") }
+                if (onlyPending || missingDocsOnly || query.isNotEmpty()) {
+                    TextButton(onClick = { onlyPending = false; missingDocsOnly = false; query = "" }) { Text(if (isHindi) "हाल के देखें" else "Show recent") }
                 }
             }
         }
@@ -1019,7 +1086,9 @@ private fun AdminOverviewTab(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = if (onlyPending) {
+                            text = if (query.isNotBlank() || missingDocsOnly) {
+                                if (isHindi) "कोई मिलान नहीं" else "No matching orders"
+                            } else if (onlyPending) {
                                 if (isHindi) "कोई लंबित ऑर्डर नहीं है" else "No pending orders"
                             } else if (isHindi) "अभी कोई ग्राहक ऑर्डर नहीं है" else "No customer orders recorded yet",
                             style = MaterialTheme.typography.bodyLarge,

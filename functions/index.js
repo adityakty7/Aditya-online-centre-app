@@ -203,6 +203,9 @@ function buildBaseFcmMessage(notificationId, data) {
     notification: notificationBlock,
     data: {
       notificationId: String(notificationId),
+      targetUserId: String(data.targetUserId || ""),
+      expiresAtSeconds: String(data.expiresAt?.seconds || ""),
+      publishedAtSeconds: String(data.createdAt?.seconds || ""),
       title: String(data.title || ""),
       message: String(data.message || ""),
       category: String(data.category || "general_announcements"),
@@ -215,6 +218,7 @@ function buildBaseFcmMessage(notificationId, data) {
     },
     android: {
       priority: "high",
+      ...(data.expiresAt ? { ttl: Math.max(0, Math.min(28 * 86400000, data.expiresAt.toMillis() - Date.now())) } : {}),
       notification: {
         channelId: isOrderNotification ? ANDROID_ORDER_CHANNEL_ID : ANDROID_CHANNEL_ID,
         clickAction: "OPEN_ADITYA_NOTIFICATION",
@@ -229,6 +233,9 @@ function buildBaseFcmMessage(notificationId, data) {
  */
 async function dispatchCampaignViaFcmV1(db, notificationId, campaign) {
   validateCampaignPayload(campaign);
+  if (campaign.expiresAt && campaign.expiresAt.toMillis() <= Date.now()) {
+    throw new Error("Announcement expired before delivery");
+  }
 
   const baseMessage = buildBaseFcmMessage(notificationId, campaign);
   const audienceType = campaign.audienceType;

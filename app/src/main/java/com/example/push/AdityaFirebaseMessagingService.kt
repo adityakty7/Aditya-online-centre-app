@@ -104,7 +104,10 @@ class AdityaFirebaseMessagingService : FirebaseMessagingService() {
         val targetServiceId = data["targetServiceId"] ?: ""
         val actionLabel = data["actionLabel"] ?: "Open"
 
-        if (message.isBlank()) return
+        val expires = data["expiresAtSeconds"]?.toLongOrNull()?.takeIf { it > 0 }
+        if (message.isBlank() || (expires != null && expires <= Timestamp.now().seconds)) return
+        val recipient = data["targetUserId"].orEmpty()
+        if (audienceType == "user" && recipient != com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid) return
 
         serviceScope.launch {
             val prefsRepo = NotificationPreferencesRepository(applicationContext)
@@ -124,7 +127,9 @@ class AdityaFirebaseMessagingService : FirebaseMessagingService() {
                 actionLabel = actionLabel,
                 sendStatus = "SENT",
                 deliverySummary = "Received via Firebase Cloud Messaging",
-                createdAt = Timestamp.now(),
+                expiresAt = expires?.let { Timestamp(it, 0) },
+                targetUserId = recipient,
+                createdAt = data["publishedAtSeconds"]?.toLongOrNull()?.let { Timestamp(it, 0) } ?: Timestamp.now(),
                 updatedAt = Timestamp.now()
             )
             prefsRepo.cacheIncomingNotification(campaign)
