@@ -168,7 +168,7 @@ fun MyOrdersScreen(
         item(key = "orders_header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = if (isHindi) "मेरे ऑर्डर और लाइव ट्रैकिंग" else "My Orders",
+                    text = if (isHindi) "मेरे आवेदन" else "My Applications",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -404,6 +404,12 @@ private fun CustomerOrderCard(
                 Text(localizedOrderStatus(order.status, isHindi), modifier = Modifier.padding(8.dp),
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
             }
+            if (order.pendingDocumentRequest() != null) {
+                Text(
+                    if (isHindi) "आपका कदम · दस्तावेज़ भेजें" else "Action needed · Send a document",
+                    color = NeonOrange, style = MaterialTheme.typography.titleSmall
+                )
+            }
             updated?.let {
                 Text(if (isHindi) "पिछला अपडेट · $it" else "Last updated · $it",
                     style = MaterialTheme.typography.bodyMedium)
@@ -437,6 +443,13 @@ fun OrderDetailScreen(
     paymentRecord: com.example.data.model.PaymentRecord? = null,
     contactConfig: CenterContactConfig = CenterContactConfig(),
     onOpenDocumentUploadForOrder: (orderId: String, orderNumber: String) -> Unit = { _, _ -> },
+    onUploadRequestedDocument: () -> Unit = {},
+    onUseRequestedUpload: (com.example.data.model.CustomerDocument) -> Unit = {},
+    onSaveApplicationTracking: (com.example.data.model.ApplicationTracking) -> Unit = {},
+    onRequestApplicationDocument: (String) -> Unit = {},
+    onCloseApplicationDocumentRequest: (String, Boolean) -> Unit = { _, _ -> },
+    onUploadApplicationDelivery: (Uri) -> Unit = {},
+    isSavingApplication: Boolean = false,
     onOpenDigitalReceiptFlow: (order: ServiceOrder, initialStep: Int) -> Unit = { _, _ -> }
 ) {
     BackHandler(onBack = onBack)
@@ -450,7 +463,6 @@ fun OrderDetailScreen(
     var adminPaymentStatus by remember(order.paymentStatus) { mutableStateOf(order.paymentStatus) }
     var adminNotesInput by remember(order.adminNotes) { mutableStateOf(order.adminNotes) }
     var adminReasonInput by remember(order.rejectionOrCancelReason) { mutableStateOf(order.rejectionOrCancelReason) }
-    var adminDeliveryUrlInput by remember(order.deliveryFileUrl) { mutableStateOf(order.deliveryFileUrl) }
 
     var previewId by remember(order.id) { mutableStateOf("") }
     val linkedDocs = remember(documents, order.userId) {
@@ -567,12 +579,31 @@ fun OrderDetailScreen(
                     OrderStatusType.ON_HOLD -> if (isHindi) "नीचे सेंटर का अपडेट देखें।" else "Check the centre’s latest update below."
                     OrderStatusType.REJECTED, OrderStatusType.CANCELLED, OrderStatusType.COMPLETED -> null
                 }
-                nextStep?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                if (order.pendingDocumentRequest() == null &&
+                    !(canonicalOrderStatus == OrderStatusType.DOCUMENT_REQUIRED && order.documentRequest != null)) {
+                    nextStep?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                }
             }
         }
 
+        ApplicationTrackingSection(
+            order = order,
+            isHindi = isHindi,
+            isOwner = currentUserId == order.userId,
+            isAdmin = isAdmin,
+            documents = linkedDocs.values.toList(),
+            onPreviewDocument = { previewId = it },
+            onUploadRequestedDocument = onUploadRequestedDocument,
+            onUseUploadedDocument = onUseRequestedUpload,
+            onSaveTracking = onSaveApplicationTracking,
+            onRequestDocument = onRequestApplicationDocument,
+            onCloseRequest = onCloseApplicationDocumentRequest,
+            onUploadDelivery = onUploadApplicationDelivery,
+            isSaving = isSavingApplication
+        )
+
         // 2. Final Document Delivery Download Card
-        if (order.deliveryFileUrl.isNotBlank()) {
+        if (order.privateDeliveryId.isBlank() && order.deliveryFileUrl.startsWith("https://")) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -854,7 +885,9 @@ fun OrderDetailScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                if (order.documentLinks.isNotEmpty()) {
+                val linkedIds = order.documentLinks.mapNotNull { com.example.data.model.attachmentDocumentId(it) }.toSet()
+                val extraAttachments = linkedDocs.values.filter { order.id in it.attachedOrderIds && it.id !in linkedIds }
+                if (order.documentLinks.isNotEmpty() || extraAttachments.isNotEmpty()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                     Text(
                         text = if (isHindi) "संलग्न दस्तावेज़:" else "Attached Document References:",
@@ -871,10 +904,16 @@ fun OrderDetailScreen(
                             color = ElectricCyan
                         )
                     }
+                    extraAttachments.forEach { linked ->
+                        TextButton(onClick = { previewId = linked.id }) {
+                            Text(if (isHindi) "फ़ाइल खोलें · ${linked.documentName}" else "Open file · ${linked.documentName}")
+                        }
+                    }
                 }
 
-                if (order.status !in listOf("completed", "rejected", "cancelled")) {
-                    val isDocRequired = canonicalOrderStatus == OrderStatusType.DOCUMENT_REQUIRED
+                if (order.status !in listOf("completed", "rejected", "cancelled") &&
+                    (currentUserId.isBlank() || currentUserId == order.userId) && order.pendingDocumentRequest() == null) {
+                    val isDocRequired = canonicalOrderStatus == OrderStatusType.DOCUMENT_REQUIRED && order.documentRequest == null
                     Surface(
                         color = if (isDocRequired) NeonOrange.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                         shape = RoundedCornerShape(14.dp),
@@ -1279,16 +1318,6 @@ fun OrderDetailScreen(
                             .testTag("admin_order_reason_input")
                     )
 
-                    OutlinedTextField(
-                        value = adminDeliveryUrlInput,
-                        onValueChange = { adminDeliveryUrlInput = it },
-                        label = { Text("Final Completed Document HTTPS URL") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_order_delivery_url_input")
-                    )
-
                     Button(
                         onClick = {
                             onAdminUpdateOrder(
@@ -1296,7 +1325,7 @@ fun OrderDetailScreen(
                                 adminStatus,
                                 adminPaymentStatus,
                                 adminNotesInput,
-                                adminDeliveryUrlInput,
+                                order.deliveryFileUrl,
                                 adminReasonInput
                             )
                         },

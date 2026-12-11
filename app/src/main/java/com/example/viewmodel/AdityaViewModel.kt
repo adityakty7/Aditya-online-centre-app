@@ -739,6 +739,72 @@ class AdityaViewModel(
         }
     }
 
+    fun observeOrder(orderId: String) = repository.observeOrder(orderId).catch { emit(null) }
+
+    suspend fun findOrderForNotification(orderId: String): ServiceOrder? {
+        if (!repository.isCurrentUser(currentUserId)) return null
+        return kotlinx.coroutines.withTimeoutOrNull(10_000) {
+            repository.getOrderById(orderId).getOrNull()
+                ?.takeIf { it.userId == currentUserId || _isAdmin.value }
+        }
+    }
+
+    fun saveApplicationTracking(orderId: String, tracking: com.example.data.model.ApplicationTracking) {
+        if (!_isAdmin.value) return
+        runCustomerAction(
+            retry = { saveApplicationTracking(orderId, tracking) },
+            failureMessage = { "Application update could not be confirmed. Check the date fields or retry." }
+        ) {
+            kotlinx.coroutines.withTimeout(15_000) { repository.saveApplicationTracking(orderId, tracking) }
+            _statusBannerMessage.value = "Application tracking saved."
+        }
+    }
+
+    fun requestOrderDocument(orderId: String, instructions: String, requestId: String = UUID.randomUUID().toString()) {
+        if (!_isAdmin.value) return
+        runCustomerAction(
+            retry = { requestOrderDocument(orderId, instructions, requestId) },
+            failureMessage = { "Document request could not be confirmed. Refresh the order or retry." }
+        ) {
+            kotlinx.coroutines.withTimeout(15_000) { repository.requestOrderDocument(orderId, requestId, instructions) }
+            _statusBannerMessage.value = "Document request saved and added to the customer's inbox."
+        }
+    }
+
+    fun closeOrderDocumentRequest(orderId: String, requestId: String, reviewed: Boolean) {
+        if (!_isAdmin.value) return
+        runCustomerAction(
+            retry = { closeOrderDocumentRequest(orderId, requestId, reviewed) },
+            failureMessage = { "Document request update could not be confirmed. Retry." }
+        ) {
+            kotlinx.coroutines.withTimeout(15_000) { repository.closeOrderDocumentRequest(orderId, requestId, reviewed) }
+            _statusBannerMessage.value = if (reviewed) "Document request marked reviewed." else "Document request withdrawn."
+        }
+    }
+
+    fun uploadOrderDelivery(context: android.content.Context, uri: android.net.Uri, order: ServiceOrder) {
+        if (!_isAdmin.value) return
+        val app = context.applicationContext
+        val deliveryId = UUID.randomUUID().toString()
+        var uploaded = false
+        fun submit() {
+            runCustomerAction(
+                retry = ::submit,
+                failureMessage = { "Private PDF delivery could not be confirmed. Retry or choose the file again." }
+            ) {
+                kotlinx.coroutines.withTimeout(30_000) {
+                    if (!uploaded) {
+                        DocumentStorageManager.uploadOrderDelivery(app, uri, order.userId, order.id, deliveryId)
+                        uploaded = true
+                    }
+                    repository.savePrivateOrderDelivery(order.id, order.userId, deliveryId)
+                }
+                _statusBannerMessage.value = "Private PDF attached to the completed application."
+            }
+        }
+        submit()
+    }
+
     fun adminUpdateOrder(
         orderId: String,
         status: String,
@@ -963,6 +1029,7 @@ class AdityaViewModel(
         saveForFutureOrders: Boolean,
         attachedOrderId: String = "",
         attachedOrderNumber: String = "",
+        requestId: String = "",
         onSaved: (CustomerDocument) -> Unit = {}
     ) {
         if (!repository.isCurrentUser(currentUserId) || localFilePath.isBlank()) return
@@ -1020,7 +1087,7 @@ class AdityaViewModel(
                 onSaved(confirmed)
                 if (attachedOrderId.isNotBlank()) {
                     attachDocumentsToExistingOrder(attachedOrderId, attachedOrderNumber, listOf(confirmed.id),
-                        listOf(confirmed.toOrderAttachmentReference()))
+                        listOf(confirmed.toOrderAttachmentReference()), requestId)
                 }
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 onSaved(localDocument)
@@ -1062,16 +1129,17 @@ class AdityaViewModel(
         orderId: String,
         orderNumber: String,
         documentIds: List<String>,
-        newDocumentReferences: List<String>
+        newDocumentReferences: List<String>,
+        requestId: String = ""
     ) {
         if (orderId.isBlank()) return
         runCustomerAction(
-            retry = { attachDocumentsToExistingOrder(orderId, orderNumber, documentIds, newDocumentReferences) },
+            retry = { attachDocumentsToExistingOrder(orderId, orderNumber, documentIds, newDocumentReferences, requestId) },
             failureMessage = { "Document uploaded. Attachment to the order could not be confirmed." }
         ) {
             kotlinx.coroutines.withTimeout(15_000) {
                 repository.attachDocumentsToOrder(orderId, orderNumber, documentIds,
-                    newDocumentReferences).getOrThrow()
+                    newDocumentReferences, requestId).getOrThrow()
             }
             _statusBannerMessage.value = "Document attached to order $orderNumber."
         }

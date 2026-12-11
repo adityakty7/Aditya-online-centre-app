@@ -746,6 +746,65 @@ class AdityaRepositoryRuleTest : FirestoreEmulatorTestBase() {
         assertNotNull(adminUid)
     }
 
+    @Test
+    fun applicationRequestReceivesOnlyAnUploadedFileAndPublishesOneInboxEntry() = runBlocking {
+        // Firestore runs on the emulator. Storage authorization is exercised in storage.test.js.
+        val uploadedPaths = mutableSetOf<String>()
+        val repository = AdityaRepository(firestore, auth) { document ->
+            check(DocumentStorageManager.hasPrivateUpload(document) && document.storagePath in uploadedPaths)
+        }
+        val service = DefaultCatalogueSeed.services.first()
+        signInTestUser(ADMIN_EMAIL)
+        withTimeout(DEFAULT_TIMEOUT_MS) { repository.saveServiceAsAdmin(service).getOrThrow() }
+        val customer = signInTestUser(ALICE_EMAIL)
+        val order = withTimeout(DEFAULT_TIMEOUT_MS) {
+            repository.submitOrder(service.id, "Test Customer", "9876543210", ALICE_EMAIL,
+                "Test application", emptyList(), "").getOrThrow()
+        }
+        val requestId = UUID.randomUUID().toString()
+        val tracking = com.example.data.model.ApplicationTracking("ACK-123", "2026-02-01", "2026-02-05")
+        signInTestUser(ADMIN_EMAIL)
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            repository.saveApplicationTracking(order.id, tracking)
+            repository.requestOrderDocument(order.id, requestId, "Please send the updated document.")
+            repository.requestOrderDocument(order.id, requestId, "Please send the updated document.")
+        }
+        signInTestUser(ALICE_EMAIL)
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            val saved = repository.getOrderById(order.id).getOrThrow()
+            assertEquals(tracking, saved.applicationTracking)
+            assertEquals(requestId, saved.pendingDocumentRequest()?.id)
+            val campaign = repository.observeUserTargetedNotifications(customer).first { items ->
+                items.any { it.idempotencyKey == "doc_request_$requestId" }
+            }.single { it.idempotencyKey == "doc_request_$requestId" }
+            assertEquals("order:${order.id}", campaign.deepLinkRoute)
+
+            val id = "doc_${UUID.randomUUID()}"
+            val filename = "dummy.pdf"
+            val storagePath = "private_customer_documents/$customer/$id/$filename"
+            val document = repository.saveOrReplaceCustomerDocument(
+                documentId = id, customerName = "Test Customer", documentTypeKey = "other",
+                documentName = "Test PDF", categoryKey = "other", categoryLabel = "Other",
+                fileName = filename, mimeType = "application/pdf", fileSizeBytes = 128L, storagePath = storagePath
+            ).getOrThrow()
+            val links = listOf(document.toOrderAttachmentReference())
+            assertTrue(repository.attachDocumentsToOrder(order.id, order.orderNumber, listOf(id), links, requestId).isFailure)
+            assertEquals(requestId, repository.getOrderById(order.id).getOrThrow().pendingDocumentRequest()?.id)
+
+            uploadedPaths.add(storagePath)
+            repository.attachDocumentsToOrder(order.id, order.orderNumber, listOf(id), links, requestId).getOrThrow()
+            repository.attachDocumentsToOrder(order.id, order.orderNumber, listOf(id), links, requestId).getOrThrow()
+            val sent = repository.getOrderById(order.id).getOrThrow()
+            assertEquals(id, sent.documentRequest?.responseDocumentId)
+            assertEquals(1, sent.documentLinks.size)
+        }
+        signInTestUser(ADMIN_EMAIL)
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            repository.closeOrderDocumentRequest(order.id, requestId, reviewed = true)
+            assertEquals(true, repository.getOrderById(order.id).getOrThrow().documentRequest?.reviewed)
+        }
+    }
+
     private companion object {
         const val ADMIN_EMAIL = "adityakty77@gmail.com"
         const val ALICE_EMAIL = "alice_customer@example.com"

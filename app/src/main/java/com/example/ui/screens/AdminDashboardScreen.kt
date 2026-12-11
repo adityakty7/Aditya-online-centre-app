@@ -800,7 +800,12 @@ private fun AdminOverviewTab(
     var searchResults by remember(query) { mutableStateOf<List<ServiceOrder>?>(null) }
     var searchError by remember(query) { mutableStateOf(false) }
     var searching by remember(query) { mutableStateOf(false) }
-    val missingDocs = remember(orders) { orders.filter { OrderStatusType.fromKey(it.status) == OrderStatusType.DOCUMENT_REQUIRED } }
+    val missingDocs = remember(orders) {
+        orders.filter { order ->
+            (order.acceptsRequestedDocument() && order.documentRequest?.reviewed == false) ||
+                (order.documentRequest == null && OrderStatusType.fromKey(order.status) == OrderStatusType.DOCUMENT_REQUIRED)
+        }.sortedByDescending { !it.documentRequest?.responseDocumentId.isNullOrBlank() }
+    }
     val visibleOrders = searchResults ?: when {
         query.isNotBlank() -> orders.filter {
             it.orderNumber.contains(query.trim(), true) || it.id.contains(query.trim(), true) || it.upiReference.contains(query.trim(), true)
@@ -849,9 +854,9 @@ private fun AdminOverviewTab(
                     }
                 )
                 AdminMetricSummaryCard(
-                    title = if (isHindi) "दस्तावेज़ चाहिए" else "Documents required",
+                    title = if (isHindi) "दस्तावेज़ अनुरोध" else "Document requests",
                     value = missingDocs.size.toString(),
-                    subtitle = if (isHindi) "ऑर्डर देखें" else "Orders awaiting customer documents",
+                    subtitle = if (isHindi) "ऑर्डर देखें" else "Files requested or ready for review",
                     icon = Icons.Default.Description, accentColor = StatusPendingAmber,
                     modifier = Modifier.fillMaxWidth(), onClick = {
                         query = ""
@@ -1061,7 +1066,7 @@ private fun AdminOverviewTab(
             ) {
                 Text(
                     if (query.isNotBlank()) { if (isHindi) "खोज परिणाम" else "Search results" }
-                    else if (missingDocsOnly) { if (isHindi) "दस्तावेज़ चाहिए" else "Documents required" }
+                    else if (missingDocsOnly) { if (isHindi) "दस्तावेज़ अनुरोध" else "Document requests" }
                     else if (onlyPending) { if (isHindi) "लंबित ऑर्डर" else "Pending orders" }
                     else { if (isHindi) "हाल के ऑर्डर" else "Recent orders" },
                     modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Color.White
@@ -1111,6 +1116,15 @@ private fun AdminOverviewTab(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (order.acceptsRequestedDocument() && order.documentRequest?.reviewed == false) {
+                            val awaitingCustomer = order.pendingDocumentRequest() != null
+                            Text(
+                                if (awaitingCustomer) {
+                                    if (isHindi) "ग्राहक की फ़ाइल बाकी है" else "Waiting for customer file"
+                                } else if (isHindi) "भेजी गई फ़ाइल की समीक्षा करें" else "Review submitted file",
+                                style = MaterialTheme.typography.labelLarge, color = ElectricCyan
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,

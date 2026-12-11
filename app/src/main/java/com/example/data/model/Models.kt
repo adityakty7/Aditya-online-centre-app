@@ -243,6 +243,21 @@ data class SocialMediaProfileLink(
 }
 
 @IgnoreExtraProperties
+data class ApplicationTracking(
+    val acknowledgementNumber: String = "",
+    val submittedDate: String = "",
+    val expectedUpdateDate: String = ""
+)
+
+@IgnoreExtraProperties
+data class OrderDocumentRequest(
+    val id: String = "",
+    val instructions: String = "",
+    val responseDocumentId: String = "",
+    val reviewed: Boolean = false
+)
+
+@IgnoreExtraProperties
 data class ServiceOrder(
     @DocumentId val id: String = "",
     val orderNumber: String = "",
@@ -262,6 +277,9 @@ data class ServiceOrder(
     val status: String = "pending",
     val adminNotes: String = "",
     val rejectionOrCancelReason: String = "",
+    val applicationTracking: ApplicationTracking? = null,
+    val documentRequest: OrderDocumentRequest? = null,
+    val privateDeliveryId: String = "",
     val deliveryFileUrl: String = "",
     val statusHistorySpec: List<String> = emptyList(),
     val lastNotifiedStatus: String = "",
@@ -272,6 +290,12 @@ data class ServiceOrder(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun acceptsRequestedDocument(): Boolean =
+        OrderStatusType.fromKey(status) !in setOf(OrderStatusType.COMPLETED, OrderStatusType.CANCELLED, OrderStatusType.REJECTED)
+
+    fun pendingDocumentRequest(): OrderDocumentRequest? =
+        documentRequest?.takeIf { acceptsRequestedDocument() && !it.reviewed && it.responseDocumentId.isBlank() }
+
     fun parsedStatusHistory(): List<OrderStatusHistoryEntry> {
         val parsed = statusHistorySpec.mapNotNull { OrderStatusHistoryEntry.deserialize(it) }
         if (parsed.isNotEmpty()) return parsed.sortedByDescending { it.timestampEpochMs }
