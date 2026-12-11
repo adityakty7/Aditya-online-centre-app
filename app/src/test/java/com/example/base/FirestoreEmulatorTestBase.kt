@@ -47,6 +47,7 @@ abstract class FirestoreEmulatorTestBase {
                 FirebaseOptions.Builder()
                     .setApplicationId("com.aistudio.adityaonline.ktybhr")
                     .setProjectId(PROJECT_ID)
+                    .setStorageBucket("$PROJECT_ID.appspot.com")
                     .setApiKey("fake-api-key-for-emulator")
                     .build()
             )
@@ -58,6 +59,9 @@ abstract class FirestoreEmulatorTestBase {
 
             val newAuth = FirebaseAuth.getInstance(newApp)
             newAuth.useEmulator(EMULATOR_HOST, AUTH_PORT)
+            if (System.getenv("FIREBASE_STORAGE_EMULATOR_HOST") == "$EMULATOR_HOST:9199") {
+                com.google.firebase.storage.FirebaseStorage.getInstance(newApp).useEmulator(EMULATOR_HOST, 9199)
+            }
             newApp
         } else {
             FirebaseApp.getInstance()

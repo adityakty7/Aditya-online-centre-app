@@ -261,6 +261,7 @@ private sealed interface ScreenDestination {
         val initialPreselectedTypeKey: String = "",
         val attachToOrderId: String = "",
         val attachToOrderNumber: String = "",
+        val documentRequestId: String = "",
         val returnToCheckout: OnlinePaymentFlow? = null,
         val returnToServiceOrderForm: ServiceItem? = null,
         val returnToOrderDetail: ServiceOrder? = null
@@ -641,6 +642,12 @@ private fun AuthenticatedPortalScreen(
                         orderId = matchedOrder.id,
                         initialOrder = matchedOrder
                     )
+                } else if (resolvedOrderId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) {
+                    coroutineScope.launch {
+                        val order = viewModel.findOrderForNotification(resolvedOrderId)
+                        currentDestination = if (order != null) ScreenDestination.OrderDetail(order.id, order)
+                        else ScreenDestination.MyOrders
+                    }
                 } else {
                     currentDestination = ScreenDestination.MyOrders
                 }
@@ -675,6 +682,10 @@ private fun AuthenticatedPortalScreen(
 
     LaunchedEffect(pendingDeepLink, availableServices, availableOrders) {
         val req = pendingDeepLink ?: return@LaunchedEffect
+        if (currentUserId == "customer_session" && req.deepLinkRoute.startsWith("order:", ignoreCase = true)) {
+            onShowSignInScreen()
+            return@LaunchedEffect
+        }
         navigateToDeepLinkSafely(req.notificationId, req.deepLinkRoute, req.targetServiceId)
         onConsumeDeepLink()
     }
@@ -1800,10 +1811,12 @@ private fun AuthenticatedPortalScreen(
                                 }
 
                                 is ScreenDestination.OrderDetail -> {
-                                    val liveOrder = (ordersState as? UiState.Success)
-                                        ?.data
-                                        ?.find { it.id == destination.orderId }
-                                        ?: destination.initialOrder
+                                    val observedOrder by remember(destination.orderId, viewModel) {
+                                        viewModel.observeOrder(destination.orderId)
+                                    }.collectAsStateWithLifecycle(initialValue = null)
+                                    val liveOrder = observedOrder ?: (ordersState as? UiState.Success)
+                                        ?.data?.find { it.id == destination.orderId } ?: destination.initialOrder
+                                    if (liveOrder.userId != currentUserId && !isAdmin) return@AnimatedContent
 
                                     val confirmedPaymentConfig by viewModel.confirmedPaymentSettings.collectAsStateWithLifecycle()
                                     LaunchedEffect(destination.orderId) {
@@ -1860,6 +1873,31 @@ private fun AuthenticatedPortalScreen(
                                                 returnToOrderDetail = liveOrder
                                             )
                                         },
+                                        onUploadRequestedDocument = {
+                                            liveOrder.pendingDocumentRequest()?.let { request ->
+                                                val spec = com.example.data.model.DocumentUploadCatalog.matchServiceRequirementToType(request.instructions)
+                                                currentDestination = ScreenDestination.Documents(
+                                                    initialPreselectedTypeKey = spec?.typeKey ?: "other",
+                                                    attachToOrderId = liveOrder.id,
+                                                    attachToOrderNumber = liveOrder.orderNumber,
+                                                    documentRequestId = request.id,
+                                                    returnToOrderDetail = liveOrder
+                                                )
+                                            }
+                                        },
+                                        onUseRequestedUpload = { document ->
+                                            liveOrder.pendingDocumentRequest()?.let { request ->
+                                                viewModel.attachDocumentsToExistingOrder(liveOrder.id, liveOrder.orderNumber,
+                                                    listOf(document.id), listOf(document.toOrderAttachmentReference()), request.id)
+                                            }
+                                        },
+                                        onSaveApplicationTracking = { viewModel.saveApplicationTracking(liveOrder.id, it) },
+                                        onRequestApplicationDocument = { viewModel.requestOrderDocument(liveOrder.id, it) },
+                                        onCloseApplicationDocumentRequest = { id, reviewed ->
+                                            viewModel.closeOrderDocumentRequest(liveOrder.id, id, reviewed)
+                                        },
+                                        onUploadApplicationDelivery = { viewModel.uploadOrderDelivery(context, it, liveOrder) },
+                                        isSavingApplication = isSubmittingOrder,
                                         onOpenDigitalReceiptFlow = { ord, step ->
                                             val matchedSvc = availableServices.firstOrNull { it.id == ord.serviceId }
                                                 ?: ServiceItem(id = ord.serviceId, title = ord.serviceTitleSnapshot, price = ord.priceSnapshot)
@@ -1886,7 +1924,11 @@ private fun AuthenticatedPortalScreen(
                                         attachToOrderId = destination.attachToOrderId,
                                         attachToOrderNumber = destination.attachToOrderNumber,
                                         onOpenNotifications = { showNotificationsDialog = true },
-                                        onSaveOrReplaceDocument = viewModel::saveOrReplaceDocument,
+                                        onSaveOrReplaceDocument = { id, name, type, category, categoryLabel, fileName, format, mime,
+                                            size, path, localPath, expiry, reuse, orderId, orderNumber, onSaved ->
+                                            viewModel.saveOrReplaceDocument(id, name, type, category, categoryLabel, fileName, format, mime,
+                                                size, path, localPath, expiry, reuse, orderId, orderNumber, destination.documentRequestId, onSaved)
+                                        },
                                         onDeleteDocument = viewModel::deleteCustomerDocument,
                                         onAdminVerifyOrReject = viewModel::adminVerifyOrRejectDocument,
                                         onStatusMessage = { msg ->

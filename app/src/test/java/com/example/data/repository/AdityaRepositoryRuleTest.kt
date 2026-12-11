@@ -9,6 +9,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -744,6 +745,64 @@ class AdityaRepositoryRuleTest : FirestoreEmulatorTestBase() {
         assertTrue(adminRepo.findOrdersByReference(createdOrder.orderNumber).any { it.id == createdOrder.id })
         assertTrue(adminRepo.findOrdersByReference("T261031094125").any { it.id == createdOrder.id })
         assertNotNull(adminUid)
+    }
+
+    @Test
+    fun applicationRequestReceivesOnlyAnUploadedFileAndPublishesOneInboxEntry() = runBlocking {
+        org.junit.Assume.assumeTrue(System.getenv("FIREBASE_STORAGE_EMULATOR_HOST") == "127.0.0.1:9199")
+        val repository = AdityaRepository(firestore, auth)
+        val service = DefaultCatalogueSeed.services.first()
+        signInTestUser(ADMIN_EMAIL)
+        withTimeout(DEFAULT_TIMEOUT_MS) { repository.saveServiceAsAdmin(service).getOrThrow() }
+        val customer = signInTestUser(ALICE_EMAIL)
+        val order = withTimeout(DEFAULT_TIMEOUT_MS) {
+            repository.submitOrder(service.id, "Test Customer", "9876543210", ALICE_EMAIL,
+                "Test application", emptyList(), "").getOrThrow()
+        }
+        val requestId = UUID.randomUUID().toString()
+        val tracking = com.example.data.model.ApplicationTracking("ACK-123", "2026-02-01", "2026-02-05")
+        signInTestUser(ADMIN_EMAIL)
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            repository.saveApplicationTracking(order.id, tracking)
+            repository.requestOrderDocument(order.id, requestId, "Please send the updated document.")
+            repository.requestOrderDocument(order.id, requestId, "Please send the updated document.")
+        }
+        signInTestUser(ALICE_EMAIL)
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            val saved = repository.getOrderById(order.id).getOrThrow()
+            assertEquals(tracking, saved.applicationTracking)
+            assertEquals(requestId, saved.pendingDocumentRequest()?.id)
+            val campaign = repository.observeUserTargetedNotifications(customer).first { items ->
+                items.any { it.idempotencyKey == "doc_request_$requestId" }
+            }.single { it.idempotencyKey == "doc_request_$requestId" }
+            assertEquals("order:${order.id}", campaign.deepLinkRoute)
+
+            val id = "doc_${UUID.randomUUID()}"
+            val filename = "dummy.pdf"
+            val storagePath = "private_customer_documents/$customer/$id/$filename"
+            val bytes = "%PDF-emulator".toByteArray()
+            val document = repository.saveOrReplaceCustomerDocument(
+                documentId = id, customerName = "Test Customer", documentTypeKey = "other",
+                documentName = "Test PDF", categoryKey = "other", categoryLabel = "Other",
+                fileName = filename, mimeType = "application/pdf", fileSizeBytes = bytes.size.toLong(), storagePath = storagePath
+            ).getOrThrow()
+            val links = listOf(document.toOrderAttachmentReference())
+            assertTrue(repository.attachDocumentsToOrder(order.id, order.orderNumber, listOf(id), links, requestId).isFailure)
+            assertEquals(requestId, repository.getOrderById(order.id).getOrThrow().pendingDocumentRequest()?.id)
+
+            com.google.firebase.storage.FirebaseStorage.getInstance().reference.child(storagePath)
+                .putBytes(bytes, com.google.firebase.storage.StorageMetadata.Builder().setContentType("application/pdf").build()).await()
+            repository.attachDocumentsToOrder(order.id, order.orderNumber, listOf(id), links, requestId).getOrThrow()
+            repository.attachDocumentsToOrder(order.id, order.orderNumber, listOf(id), links, requestId).getOrThrow()
+            val sent = repository.getOrderById(order.id).getOrThrow()
+            assertEquals(id, sent.documentRequest?.responseDocumentId)
+            assertEquals(1, sent.documentLinks.size)
+        }
+        signInTestUser(ADMIN_EMAIL)
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            repository.closeOrderDocumentRequest(order.id, requestId, reviewed = true)
+            assertEquals(true, repository.getOrderById(order.id).getOrThrow().documentRequest?.reviewed)
+        }
     }
 
     private companion object {

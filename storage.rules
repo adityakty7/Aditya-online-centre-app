@@ -31,6 +31,13 @@ service firebase.storage {
       allow delete: if isSignedIn() && (request.auth.uid == userId || isAdmin());
     }
 
+    match /order_deliveries/{userId}/{orderId}/{fileName} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow create: if isAdmin() && resource == null && isValidDocumentUpload() &&
+                    request.resource.contentType == 'application/pdf' &&
+                    fileName.matches('^[a-f0-9-]{36}[.]pdf$');
+    }
+
     // Private per-customer document vault: customer_documents/{userId}/{documentId}/{fileName}
     // Never publicly readable; accessible strictly by the authenticated owner or authorized Admin.
     match /customer_documents/{userId}/{documentId}/{fileName} {

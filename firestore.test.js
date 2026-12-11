@@ -933,3 +933,39 @@ test("A retried order transaction resolves to one server order ID", async () => 
   const orders = await db.collection("orders").where("userId", "==", ALICE_UID).get();
   assert.equal(orders.size, 1);
 });
+
+test("Application tracking, delivery, and document requests keep admin and customer actions scoped", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const orderId = "ord_application";
+  const docId = "doc_requested";
+  const tracking = { acknowledgementNumber: "ACK-TEST", submittedDate: "2026-01-02", expectedUpdateDate: "2026-01-12" };
+  const request = { id: "request_test", instructions: "Upload a clear PDF", responseDocumentId: "", reviewed: false };
+  const pdfId = "01234567-0123-0123-0123-0123456789ab";
+  await assertFails(aliceDb.collection("orders").doc(orderId).set(makeValidOrder(ALICE_UID, { applicationTracking: tracking })));
+  await assertSucceeds(aliceDb.collection("orders").doc(orderId).set(makeValidOrder(ALICE_UID)));
+  const aliceOrder = aliceDb.collection("orders").doc(orderId);
+  const adminOrder = adminDb.collection("orders").doc(orderId);
+  await assertFails(aliceOrder.update({ applicationTracking: tracking }));
+  await assertFails(aliceOrder.update({ documentRequest: request }));
+  await assertFails(adminOrder.update({ privateDeliveryId: pdfId }));
+  await assertSucceeds(adminOrder.update({ applicationTracking: tracking, documentRequest: request }));
+  await assertFails(bobDb.collection("orders").doc(orderId).get());
+  const savedOrder = (await assertSucceeds(aliceOrder.get())).data();
+  assert.deepEqual(savedOrder.documentRequest, request);
+  assert.deepEqual(savedOrder.applicationTracking, tracking);
+  const doc = aliceDb.collection("documents").doc(docId);
+  await assertSucceeds(doc.set(makeValidCustomerDocument(docId, ALICE_UID, {
+    storagePath: `private_customer_documents/${ALICE_UID}/${docId}/aadhaar.jpg`,
+  })));
+  await assertFails(aliceOrder.update({ "documentRequest.responseDocumentId": docId }));
+  const response = aliceDb.batch();
+  response.update(doc, { attachedOrderIds: [orderId], attachedOrderNumbers: [savedOrder.orderNumber] });
+  response.update(aliceOrder, { "documentRequest.responseDocumentId": docId });
+  await assertSucceeds(response.commit());
+  await assertFails(aliceOrder.update({ "documentRequest.reviewed": true }));
+  await assertSucceeds(adminOrder.update({ "documentRequest.reviewed": true }));
+  await assertSucceeds(adminOrder.update({ status: "completed", privateDeliveryId: pdfId }));
+  assert.equal((await assertSucceeds(aliceOrder.get())).data().privateDeliveryId, pdfId);
+});

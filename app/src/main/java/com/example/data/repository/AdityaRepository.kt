@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import com.example.R
+import com.example.data.model.ApplicationTracking
 import com.example.data.model.BOOTSTRAPPED_ADMIN_EMAIL
 import com.example.data.model.BUSINESS_SETTINGS_DOC_ID
 import com.example.data.model.CenterContactConfig
@@ -40,6 +41,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -49,6 +51,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
@@ -662,6 +665,109 @@ class AdityaRepository(
             it.getString("orderId")?.let { id -> addOrder(id) }
         }
         return result.values.toList()
+    }
+
+    fun observeOrder(orderId: String): Flow<ServiceOrder?> =
+        db.collection("orders").document(orderId)
+            .snapshots(com.google.firebase.firestore.MetadataChanges.INCLUDE)
+            .filter { !it.metadata.hasPendingWrites() }
+            .map { it.toObject(ServiceOrder::class.java)?.copy(id = it.id) }
+
+    suspend fun saveApplicationTracking(orderId: String, tracking: ApplicationTracking) {
+        requireUserId()
+        fun validDate(value: String): Boolean {
+            if (value.isEmpty()) return true
+            val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+            return value.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) &&
+                runCatching { formatter.parse(value) }.getOrNull() != null
+        }
+        require(tracking.acknowledgementNumber.length <= 120)
+        require(validDate(tracking.submittedDate) && validDate(tracking.expectedUpdateDate))
+        require(tracking.acknowledgementNumber.isBlank() || tracking.submittedDate.isNotBlank())
+        require(tracking.expectedUpdateDate.isEmpty() || tracking.submittedDate.isEmpty() ||
+            tracking.expectedUpdateDate >= tracking.submittedDate)
+        db.collection("orders").document(orderId).update(mapOf(
+            "applicationTracking" to tracking,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )).await()
+    }
+
+    suspend fun requestOrderDocument(orderId: String, requestId: String, instructions: String) {
+        val adminUid = requireUserId()
+        val cleanInstructions = instructions.trim()
+        require(cleanInstructions.length in 2..600)
+        val orderRef = db.collection("orders").document(orderId)
+        val eventId = "doc_request_$requestId"
+        val notificationRef = db.collection("notifications").document(eventId)
+        val email = auth.currentUser?.email.orEmpty()
+        db.runTransaction { tx ->
+            val order = checkNotNull(tx.get(orderRef).toObject(ServiceOrder::class.java))
+            if (tx.get(notificationRef).exists()) return@runTransaction
+            check(order.acceptsRequestedDocument())
+            check(order.documentRequest == null || order.documentRequest.reviewed)
+            tx.update(orderRef, mapOf(
+                "documentRequest" to mapOf(
+                    "id" to requestId, "instructions" to cleanInstructions,
+                    "responseDocumentId" to "", "reviewed" to false
+                ),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ))
+            tx.set(notificationRef, mapOf(
+                "tenantId" to TENANT_ID_ADITYA,
+                "title" to "Document requested for ${order.orderNumber}",
+                "message" to "Open your application to see the request and upload your document.",
+                "imageUrl" to "",
+                "category" to NotificationTopicCategory.GENERAL_ANNOUNCEMENTS.key,
+                "audienceType" to NotificationAudienceType.SPECIFIC_USER.key,
+                "targetTopic" to "order_updates",
+                "targetUserId" to order.userId,
+                "targetUserEmail" to "",
+                "targetDeviceId" to "",
+                "deepLinkRoute" to "order:$orderId",
+                "targetServiceId" to order.serviceId,
+                "actionLabel" to "Open application",
+                "createdByUid" to adminUid,
+                "createdByEmail" to email,
+                "sendStatus" to "QUEUED",
+                "attemptedCount" to 0,
+                "acceptedFcmCount" to 0,
+                "failedTokenCount" to 0,
+                "deliverySummary" to "",
+                "idempotencyKey" to eventId,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ))
+        }.await()
+    }
+
+    suspend fun closeOrderDocumentRequest(orderId: String, requestId: String, reviewed: Boolean) {
+        requireUserId()
+        val orderRef = db.collection("orders").document(orderId)
+        db.runTransaction { tx ->
+            val order = checkNotNull(tx.get(orderRef).toObject(ServiceOrder::class.java))
+            val request = order.documentRequest
+            if (request == null && !reviewed) return@runTransaction
+            checkNotNull(request)
+            check(request.id == requestId)
+            if (reviewed) check(request.responseDocumentId.isNotBlank())
+            tx.update(orderRef, mapOf(
+                "documentRequest" to if (reviewed) request.copy(reviewed = true) else FieldValue.delete(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ))
+        }.await()
+    }
+
+    suspend fun savePrivateOrderDelivery(orderId: String, userId: String, deliveryId: String) {
+        requireUserId()
+        val orderRef = db.collection("orders").document(orderId)
+        db.runTransaction { tx ->
+            val order = checkNotNull(tx.get(orderRef).toObject(ServiceOrder::class.java))
+            check(order.userId == userId && OrderStatusType.fromKey(order.status) == OrderStatusType.COMPLETED)
+            tx.update(orderRef, mapOf(
+                "privateDeliveryId" to deliveryId,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ))
+        }.await()
     }
 
     suspend fun getOrderById(orderId: String): Result<ServiceOrder> {
@@ -1738,12 +1844,18 @@ class AdityaRepository(
         orderId: String,
         orderNumber: String,
         documentIds: List<String>,
-        updatedDocumentLinks: List<String>
+        updatedDocumentLinks: List<String>,
+        requestId: String = ""
     ): Result<Unit> {
         val uid = requireUserId()
         val orderRef = db.collection("orders").document(orderId.trim())
         return try {
             val references = documentIds.distinct().take(10).map { db.collection("documents").document(it) }
+            if (requestId.isNotBlank()) {
+                val response = checkNotNull(references.single().get(Source.SERVER).await().toObject(CustomerDocument::class.java))
+                check(response.userId == uid)
+                DocumentStorageManager.checkPrivateUpload(response)
+            }
             db.runTransaction { transaction ->
                 val order = transaction.get(orderRef).toObject(ServiceOrder::class.java)!!
                 check(order.userId == uid && order.orderNumber == orderNumber)
@@ -1752,13 +1864,22 @@ class AdityaRepository(
                     check(doc.userId == uid && DocumentStorageManager.hasPrivateUpload(doc))
                     ref to doc
                 }
-                val links = (order.documentLinks + updatedDocumentLinks.map { it.trim().take(500) })
-                    .filter(String::isNotBlank).distinct()
-                check(links.size <= 10) { "This order has reached its document limit." }
-                transaction.update(orderRef, mapOf(
-                    "documentLinks" to links,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ))
+                val attachmentLinks = if (requestId.isNotBlank()) {
+                    val request = checkNotNull(order.documentRequest)
+                    check(order.acceptsRequestedDocument() && request.id == requestId)
+                    val document = documents.single().second
+                    if (request.responseDocumentId == document.id) return@runTransaction
+                    check(!request.reviewed && request.responseDocumentId.isBlank())
+                    order.documentLinks.filterNot {
+                        com.example.data.model.attachmentDocumentId(it) == document.id
+                    } + document.toOrderAttachmentReference()
+                } else order.documentLinks + updatedDocumentLinks.map { it.trim().take(500) }
+                val links = attachmentLinks.filter(String::isNotBlank).distinct()
+                check(links.size <= 10 || requestId.isNotBlank()) { "This order has reached its document limit." }
+                val update = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
+                if (links.size <= 10) update["documentLinks"] = links
+                if (requestId.isNotBlank()) update["documentRequest.responseDocumentId"] = documents.single().first.id
+                transaction.update(orderRef, update)
                 documents.forEach { (reference, document) ->
                     transaction.update(reference, mapOf(
                         "attachedOrderIds" to (document.attachedOrderIds + orderRef.id).distinct().takeLast(25),

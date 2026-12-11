@@ -414,6 +414,56 @@ object DocumentStorageManager {
         return path
     }
 
+    suspend fun checkPrivateUpload(document: CustomerDocument) {
+        check(hasPrivateUpload(document))
+        val metadata = com.google.firebase.storage.FirebaseStorage.getInstance().reference
+            .child(document.storagePath).metadata.await()
+        check(metadata.sizeBytes == document.fileSizeBytes && metadata.sizeBytes > 0)
+    }
+
+    private fun deliveryReference(userId: String, orderId: String, deliveryId: String) =
+        com.google.firebase.storage.FirebaseStorage.getInstance().reference
+            .child("order_deliveries/$userId/$orderId/$deliveryId.pdf")
+
+    suspend fun uploadOrderDelivery(context: Context, uri: Uri, userId: String, orderId: String, deliveryId: String) {
+        val bytes = withContext(Dispatchers.IO) {
+            val input = checkNotNull(context.contentResolver.openInputStream(uri)) { "Could not read the PDF." }
+            input.use {
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = it.read(buffer)
+                    if (count < 0) break
+                    require(out.size() + count <= DEFAULT_MAX_DOCUMENT_FILE_SIZE_BYTES) { "Choose a PDF up to 5 MB." }
+                    out.write(buffer, 0, count)
+                }
+                out.toByteArray()
+            }
+        }
+        require(bytes.size > 5 && String(bytes, 0, 5, Charsets.US_ASCII) == "%PDF-") { "Choose a valid PDF." }
+        val ref = deliveryReference(userId, orderId, deliveryId)
+        try {
+            ref.putBytes(bytes, com.google.firebase.storage.StorageMetadata.Builder()
+                .setContentType("application/pdf").build()).await()
+        } catch (e: com.google.firebase.storage.StorageException) {
+            // An earlier attempt may have uploaded this immutable file before its order update failed.
+            if (e.errorCode != com.google.firebase.storage.StorageException.ERROR_NOT_AUTHORIZED) throw e
+        }
+        val metadata = ref.metadata.await()
+        val hash = java.security.MessageDigest.getInstance("MD5").digest(bytes)
+        check(metadata.sizeBytes == bytes.size.toLong() &&
+            (metadata.md5Hash.isNullOrEmpty() || metadata.md5Hash == android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP)))
+    }
+
+    suspend fun loadOrderDelivery(context: Context, userId: String, orderId: String, deliveryId: String): File {
+        check(deliveryId.isNotBlank())
+        val bytes = deliveryReference(userId, orderId, deliveryId).getBytes(DEFAULT_MAX_DOCUMENT_FILE_SIZE_BYTES).await()
+        check(bytes.isNotEmpty())
+        return withContext(Dispatchers.IO) {
+            File.createTempFile("delivery-", ".pdf", context.cacheDir).apply { writeBytes(bytes) }
+        }
+    }
+
     fun hasPrivateUpload(document: CustomerDocument): Boolean =
         document.storagePath == privateStoragePath(document.userId, document.id, document.fileName)
 

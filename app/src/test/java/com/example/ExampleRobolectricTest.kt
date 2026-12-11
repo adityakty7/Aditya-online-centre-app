@@ -915,6 +915,39 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun applicationRequestShowsUploadActionAndReviewStatusOnTheOrder() {
+        val request = com.example.data.model.OrderDocumentRequest("request_test", "Upload the income certificate PDF.")
+        var order by androidx.compose.runtime.mutableStateOf(
+            ServiceOrder(
+                id = "ord_application", orderNumber = "AOC-APPLICATION", userId = "customer_test",
+                serviceTitleSnapshot = "Income Certificate", status = "processing",
+                applicationTracking = com.example.data.model.ApplicationTracking("ACK-123", "2026-02-01", "2026-02-05"),
+                documentRequest = request
+            )
+        )
+        var openedUpload = false
+        composeTestRule.setContent {
+            AdityaOnlineTheme(darkTheme = true) {
+                com.example.ui.screens.OrderDetailScreen(
+                    order = order, currentUserId = "customer_test", isHindi = false, isAdmin = false,
+                    onBack = {}, onSubmitUpiReference = { _, _ -> }, onCancelOrder = {},
+                    onAdminUpdateOrder = { _, _, _, _, _, _ -> },
+                    onUploadRequestedDocument = { openedUpload = true }
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Acknowledgement number · ACK-123").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Upload the income certificate PDF.").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("application_upload_requested_document").performScrollTo().performClick()
+        assertTrue(openedUpload)
+        composeTestRule.runOnIdle {
+            order = order.copy(documentRequest = request.copy(responseDocumentId = "file_123"))
+        }
+        composeTestRule.onNodeWithText("File submitted · Awaiting admin review").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("application_upload_requested_document").assertDoesNotExist()
+    }
+
+    @Test
     fun verifyOrderDetailAdminAllStatusesAndAutoNotificationPreviewAndHistory() {
         val sampleOrder = com.example.data.model.ServiceOrder(
             id = "ord_test_901",
