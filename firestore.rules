@@ -245,8 +245,9 @@ service cloud.firestore {
                'deepLinkRoute', 'targetServiceId', 'actionLabel',
                'createdByUid', 'createdByEmail', 'sendStatus',
                'attemptedCount', 'acceptedFcmCount', 'failedTokenCount',
-               'deliverySummary', 'idempotencyKey', 'createdAt', 'updatedAt'
+               'deliverySummary', 'idempotencyKey', 'createdAt', 'updatedAt', 'expiresAt'
              ]) &&
+             (!('expiresAt' in data) || (data.expiresAt is timestamp && data.expiresAt > data.createdAt)) &&
              data.tenantId is string && data.tenantId == 'aditya_online_center' &&
              data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
              data.message is string && data.message.size() >= 2 && data.message.size() <= 2000 &&

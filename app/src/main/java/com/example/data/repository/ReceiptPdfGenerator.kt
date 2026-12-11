@@ -45,14 +45,15 @@ object ReceiptPdfGenerator {
         val pageWidth = 595 // A4 width in points (72 dpi)
         val pageHeight = 842 // A4 height in points
 
-        val receiptsDir = File(context.filesDir, "receipts").apply {
+        val receiptsDir = File(context.cacheDir, "payment-pdf").apply {
             if (!exists()) mkdirs()
         }
+        require(payment.orderId.isNotBlank()) { "Missing saved order ID" }
         val safeReceiptNo = payment.receiptNumber
-            .ifBlank { "AOC-R-20261031-001" }
+            .ifBlank { payment.orderId }
             .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
         val fileName = "${safeReceiptNo}.pdf"
-        val pdfFile = File(receiptsDir, fileName)
+        val pdfFile = File.createTempFile("pdf-", ".pdf", receiptsDir)
 
         var wroteNativePdf = false
         runCatching {
@@ -83,22 +84,6 @@ object ReceiptPdfGenerator {
         }
 
         if (!wroteNativePdf) {
-            runCatching {
-                val bitmap = android.graphics.Bitmap.createBitmap(
-                    pageWidth,
-                    pageHeight,
-                    android.graphics.Bitmap.Config.ARGB_8888
-                )
-                val bitmapCanvas = Canvas(bitmap)
-                drawReceiptCanvas(
-                    canvas = bitmapCanvas,
-                    width = pageWidth.toFloat(),
-                    height = pageHeight.toFloat(),
-                    payment = payment,
-                    businessSettings = businessSettings,
-                    paymentSettings = paymentSettings
-                )
-            }
             writeStandardPdf14Fallback(
                 pdfFile = pdfFile,
                 payment = payment,
@@ -109,33 +94,29 @@ object ReceiptPdfGenerator {
 
         var publicSaved = false
         if (saveToPublicDownloads && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching {
-                val resolver = context.contentResolver
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                    put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AdityaOnlineCenter")
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AdityaOnlineCenter")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+            try {
+                checkNotNull(resolver.openOutputStream(uri)).use { out ->
+                    pdfFile.inputStream().use { it.copyTo(out) }
                 }
-                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                if (uri != null) {
-                    resolver.openOutputStream(uri)?.use { outStream ->
-                        pdfFile.inputStream().use { inStream ->
-                            inStream.copyTo(outStream)
-                        }
-                    }
-                    publicSaved = true
-                }
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                check(resolver.update(uri, values, null, null) == 1)
+                publicSaved = true
+            } catch (error: Exception) {
+                resolver.delete(uri, null, null)
+                throw error
             }
         }
 
-        val shareUri = runCatching {
-            FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                pdfFile
-            )
-        }.getOrElse { Uri.fromFile(pdfFile) }
-
+        val shareUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile, fileName)
         val displayPath = if (publicSaved) {
             "Downloads/AdityaOnlineCenter/$fileName"
         } else {
@@ -160,14 +141,14 @@ object ReceiptPdfGenerator {
             text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
         val lines = listOf(
-            "${businessSettings.centerName.ifBlank { "Aditya Online Center" }} - OFFICIAL DIGITAL PAYMENT RECEIPT",
+            "${businessSettings.centerName.ifBlank { "Aditya Online Center" }} - ${payment.documentTitle()}",
             "Location: ${businessSettings.location} | Phone: +91 ${businessSettings.phoneNumber}",
             "------------------------------------------------------------------------",
-            "Receipt No.: ${payment.receiptNumber.ifBlank { "AOC-R-20261031-001" }}",
+            "Receipt No.: ${payment.receiptNumber.ifBlank { "Unavailable" }}",
             "Order ID: ${payment.orderId}",
-            "Customer Name: ${payment.customerName.ifBlank { "Aditya Customer" }}",
+            "Customer Name: ${payment.customerName.ifBlank { "Unavailable" }}",
             "Date & Time: ${payment.formattedDateTime()}",
-            "Service: ${payment.serviceTitle.ifBlank { "Bihar Scholarship Form" }}",
+            "Service: ${payment.serviceTitle.ifBlank { "Unavailable" }}",
             "Service Charge: Rs. ${payment.serviceCharge}",
             "Government Fee: Rs. ${payment.governmentFee} (${payment.governmentFeeNote})",
             "Discount: Rs. ${payment.discountAmount}",
@@ -196,25 +177,24 @@ object ReceiptPdfGenerator {
             appendLine("ET")
         }
 
-        val pdfPayload = buildString {
-            appendLine("%PDF-1.4")
-            appendLine("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj")
-            appendLine("2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj")
-            appendLine("3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj")
-            appendLine("4 0 obj << /Length ${streamContent.toByteArray().size} >> stream")
-            append(streamContent)
-            appendLine("endstream endobj")
-            appendLine("5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj")
-            appendLine("xref")
-            appendLine("0 6")
-            appendLine("0000000000 65535 f ")
-            appendLine("trailer << /Size 6 /Root 1 0 R >>")
-            appendLine("startxref")
-            appendLine("0")
-            appendLine("%%EOF")
+        val bytes = java.io.ByteArrayOutputStream()
+        fun write(line: String) { bytes.write(line.toByteArray(Charsets.UTF_8)) }
+        val offsets = mutableListOf<Int>()
+        fun obj(body: String) {
+            offsets.add(bytes.size())
+            write("${offsets.size} 0 obj\n$body\nendobj\n")
         }
-
-        pdfFile.writeBytes(pdfPayload.toByteArray(Charsets.UTF_8))
+        write("%PDF-1.4\n")
+        obj("<< /Type /Catalog /Pages 2 0 R >>")
+        obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+        obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>")
+        obj("<< /Length ${streamContent.toByteArray().size} >>\nstream\n${streamContent}endstream")
+        obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+        val xref = bytes.size()
+        write("xref\n0 6\n0000000000 65535 f \n")
+        offsets.forEach { write(it.toString().padStart(10, '0') + " 00000 n \n") }
+        write("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
+        pdfFile.writeBytes(bytes.toByteArray())
     }
 
     private fun drawReceiptCanvas(
@@ -307,7 +287,7 @@ object ReceiptPdfGenerator {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("OFFICIAL DIGITAL PAYMENT RECEIPT", width / 2f, 168f, headingPaint)
+        canvas.drawText(payment.documentTitle(), width / 2f, 168f, headingPaint)
 
         val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#E2E8F0")
@@ -340,10 +320,10 @@ object ReceiptPdfGenerator {
         }
 
         val cleanOrderNo = if (payment.orderNumber.startsWith("#")) payment.orderNumber else "#${payment.orderNumber}"
-        drawRow("Receipt No.", payment.receiptNumber.ifBlank { "AOC-R-20261031-001" })
+        drawRow("Receipt No.", payment.receiptNumber.ifBlank { "Unavailable" })
         drawRow("Order ID", payment.orderId)
         drawRow("Order number", cleanOrderNo)
-        drawRow("Customer Name", payment.customerName.ifBlank { "Aditya Customer" })
+        drawRow("Customer Name", payment.customerName.ifBlank { "Unavailable" })
         if (payment.customerPhone.isNotBlank()) {
             drawRow("Customer Mobile", "+91 ${payment.customerPhone}")
         }
@@ -355,7 +335,7 @@ object ReceiptPdfGenerator {
 
         canvas.drawText("Service Details", 56f, y, sectionTitlePaint)
         y += 24f
-        drawRow("Service Name", payment.serviceTitle.ifBlank { "Bihar Scholarship Form" })
+        drawRow("Service Name", payment.serviceTitle.ifBlank { "Unavailable" })
         drawRow("Category", payment.serviceCategory.replace("_", " ").replaceFirstChar { it.uppercase() })
         drawRow("Order Status", payment.orderStatusSnapshot.replace("_", " ").replaceFirstChar { it.uppercase() })
 
@@ -436,7 +416,7 @@ object ReceiptPdfGenerator {
 
     fun shareReceiptPdf(context: Context, payment: PaymentRecord, result: GeneratedReceiptResult) {
         val shareText = buildString {
-            appendLine("Aditya Online Center - Digital Payment Receipt")
+            appendLine("Aditya Online Center - ${payment.documentTitle()}")
             appendLine("Receipt No: ${payment.receiptNumber}")
             appendLine("Order ID: ${payment.orderId}")
             appendLine("Service: ${payment.serviceTitle}")
@@ -447,15 +427,16 @@ object ReceiptPdfGenerator {
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
+            clipData = android.content.ClipData.newRawUri(payment.documentTitle(), result.shareUri)
             putExtra(Intent.EXTRA_STREAM, result.shareUri)
-            putExtra(Intent.EXTRA_SUBJECT, "Payment Receipt ${payment.receiptNumber}")
+            putExtra(Intent.EXTRA_SUBJECT, "${payment.documentTitle()} ${payment.receiptNumber}")
             putExtra(Intent.EXTRA_TEXT, shareText)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val chooser = Intent.createChooser(intent, "Share Payment Receipt").apply {
+        val chooser = Intent.createChooser(intent, "Share ${payment.documentTitle()}").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { context.startActivity(chooser) }
+        context.startActivity(chooser)
     }
 
     fun exportPaymentsCsvReport(
@@ -507,13 +488,15 @@ object ReceiptPdfGenerator {
             "pending_verification" -> PaymentStatusType.PENDING_VERIFICATION.key
             "rejected", "failed" -> PaymentStatusType.FAILED.key
             "refunded" -> PaymentStatusType.REFUNDED.key
+            "partially_refunded" -> PaymentStatusType.PARTIALLY_REFUNDED.key
+            "expired" -> PaymentStatusType.EXPIRED.key
             else -> PaymentStatusType.INITIATED.key
         }
         return PaymentRecord(
             id = "pay_${order.id.ifBlank { cleanNo }}",
             paymentId = "pay_${order.id.ifBlank { cleanNo }}",
             tenantId = com.example.data.model.TENANT_ID_ADITYA,
-            orderId = order.id.ifBlank { cleanNo },
+            orderId = order.id,
             orderNumber = cleanNo,
             receiptNumber = receiptNo,
             userId = order.userId,

@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -122,7 +123,8 @@ import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOutUser
 import com.example.data.model.AppLanguage
 import com.example.data.model.CustomerNotificationPreferencesState
-import com.example.data.model.DefaultCatalogueSeed
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.example.data.model.PaymentRecord
 import com.example.data.model.ServiceItem
 import com.example.data.model.ServiceOrder
@@ -242,7 +244,9 @@ private sealed interface ScreenDestination {
         val service: ServiceItem,
         val initialStep: Int = 1,
         val order: ServiceOrder? = null,
-        val payment: PaymentRecord? = null
+        val payment: PaymentRecord? = null,
+        val sessionKey: String = java.util.UUID.randomUUID().toString(),
+        val restoredOrderId: String = ""
     ) : ScreenDestination {
         override val navRank: Int = 14
     }
@@ -257,6 +261,7 @@ private sealed interface ScreenDestination {
         val initialPreselectedTypeKey: String = "",
         val attachToOrderId: String = "",
         val attachToOrderNumber: String = "",
+        val returnToCheckout: OnlinePaymentFlow? = null,
         val returnToServiceOrderForm: ServiceItem? = null,
         val returnToOrderDetail: ServiceOrder? = null
     ) : ScreenDestination {
@@ -417,6 +422,7 @@ private fun AuthenticatedPortalScreen(
                     currentUserEmail = currentUserEmail,
                     currentUserDisplayName = currentUserDisplayName,
                     currentUserPhone = currentUserPhone,
+                    cataloguePreferences = app.getSharedPreferences("catalogue_last_checked", Context.MODE_PRIVATE),
                     noBackupDirectory = app.noBackupFilesDir
                 )
             }
@@ -439,15 +445,9 @@ private fun AuthenticatedPortalScreen(
 
     // Push Notification & Inbox state streams
     val customerNotifications by viewModel.customerNotificationsState.collectAsStateWithLifecycle()
-    val adminNotificationHistory by viewModel.adminNotificationHistoryState.collectAsStateWithLifecycle()
-    val adminRegisteredDevices by viewModel.adminRegisteredDevicesState.collectAsStateWithLifecycle()
     val readNotificationIds by viewModel.readNotificationIdsState.collectAsStateWithLifecycle()
     val unreadNotificationCount by viewModel.unreadNotificationCountState.collectAsStateWithLifecycle()
     val isSendingNotification by viewModel.isSendingNotification.collectAsStateWithLifecycle()
-    val customerDocuments by viewModel.customerDocumentsState.collectAsStateWithLifecycle()
-    val paymentSettings by viewModel.paymentSettingsState.collectAsStateWithLifecycle()
-    val payments by viewModel.paymentsState.collectAsStateWithLifecycle()
-    val latestActivePayment by viewModel.latestActivePayment.collectAsStateWithLifecycle()
 
     val notificationPrefsState by notificationPrefsRepo.preferencesFlow.collectAsStateWithLifecycle(
         initialValue = CustomerNotificationPreferencesState(
@@ -461,11 +461,43 @@ private fun AuthenticatedPortalScreen(
         initialValue = emptyList()
     )
 
-    var currentDestination by remember {
+    val checkoutState = rememberSaveableStateHolder()
+    val destinationSaver = listSaver<ScreenDestination, String>(
+        save = { dest ->
+            val checkout = when (dest) {
+                is ScreenDestination.OnlinePaymentFlow -> dest
+                is ScreenDestination.Documents -> dest.returnToCheckout
+                else -> null
+            }
+            if (checkout == null) emptyList() else listOf(currentUserId, checkout.service.id,
+                checkout.service.title, checkout.service.price.toString(), checkout.service.category,
+                checkout.initialStep.toString(), checkout.order?.id ?: checkout.restoredOrderId, checkout.sessionKey)
+        },
+        restore = { saved ->
+            if (saved.size != 8 || saved[0] != currentUserId) ScreenDestination.Home
+            else ScreenDestination.OnlinePaymentFlow(
+                ServiceItem(id = saved[1], title = saved[2], price = saved[3].toLong(), category = saved[4]),
+                initialStep = saved[5].toInt(), restoredOrderId = saved[6], sessionKey = saved[7])
+        }
+    )
+    var currentDestination by rememberSaveable(currentUserId, stateSaver = destinationSaver) {
         mutableStateOf<ScreenDestination>(
             if (autoOpenAdminPanel) ScreenDestination.AdminDashboard(AdminDashboardTab.OVERVIEW)
             else ScreenDestination.Home
         )
+    }
+    LaunchedEffect(currentDestination, isAdmin) {
+        viewModel.setAdminScreenOpen(isAdmin && (currentDestination is ScreenDestination.AdminDashboard ||
+            currentDestination is ScreenDestination.OrderDetail || currentDestination is ScreenDestination.Documents ||
+            (currentDestination as? ScreenDestination.OnlinePaymentFlow)?.let { it.order != null || it.restoredOrderId.isNotBlank() } == true))
+    }
+    val checkoutKey = when (val dest = currentDestination) {
+        is ScreenDestination.OnlinePaymentFlow -> dest.sessionKey
+        is ScreenDestination.Documents -> dest.returnToCheckout?.sessionKey
+        else -> null
+    }
+    androidx.compose.runtime.DisposableEffect(checkoutKey) {
+        onDispose { checkoutKey?.let(checkoutState::removeState) }
     }
     var isTopMoreMenuExpanded by remember { mutableStateOf(false) }
     var activeQuickMenuSection by remember { mutableStateOf<QuickMenuDialogSection?>(null) }
@@ -571,8 +603,7 @@ private fun AuthenticatedPortalScreen(
     }
 
     val availableServices = remember(servicesState) {
-        (servicesState as? UiState.Success)?.data?.ifEmpty { DefaultCatalogueSeed.services }
-            ?: DefaultCatalogueSeed.services
+        (servicesState as? UiState.Success)?.data.orEmpty()
     }
     val availableOrders = remember(ordersState) {
         (ordersState as? UiState.Success)?.data ?: emptyList()
@@ -700,6 +731,7 @@ private fun AuthenticatedPortalScreen(
                             orderId = dest.returnToOrderDetail.id,
                             initialOrder = dest.returnToOrderDetail
                         )
+                        dest.returnToCheckout != null -> dest.returnToCheckout
                         dest.returnToServiceOrderForm != null -> ScreenDestination.OrderForm(dest.returnToServiceOrderForm)
                         else -> ScreenDestination.Home
                     }
@@ -1459,6 +1491,18 @@ private fun AuthenticatedPortalScreen(
                                 }
                                 return@AnimatedContent
                             }
+                            val customerDocuments = when (destination) {
+                                is ScreenDestination.Documents, is ScreenDestination.OrderDetail,
+                                is ScreenDestination.OrderForm, is ScreenDestination.OnlinePaymentFlow ->
+                                    viewModel.customerDocumentsState.collectAsStateWithLifecycle().value
+                                else -> emptyList()
+                            }
+                            val payments = when (destination) {
+                                is ScreenDestination.AdminDashboard, is ScreenDestination.OnlinePaymentFlow,
+                                is ScreenDestination.OrderDetail, is ScreenDestination.OrderConfirmation ->
+                                    viewModel.paymentsState.collectAsStateWithLifecycle().value
+                                else -> emptyList()
+                            }
                             when (destination) {
                                 is ScreenDestination.Home -> {
                                     HomeCatalogueScreen(
@@ -1472,6 +1516,7 @@ private fun AuthenticatedPortalScreen(
                                         onSelectService = { service ->
                                             currentDestination = ScreenDestination.ServiceDetail(service)
                                         },
+                                        onRetryCatalogue = viewModel::retryCatalogue,
                                         onSeedCatalogueAsAdmin = viewModel::seedDefaultServicesAsAdmin,
                                         onSaveServiceAsAdmin = { svc ->
                                             viewModel.saveServiceAsAdmin(svc)
@@ -1595,7 +1640,7 @@ private fun AuthenticatedPortalScreen(
                                             )
                                         },
                                         contactConfig = contactConfig,
-                                        customerDocuments = customerDocuments,
+                                        customerDocuments = customerDocuments.filter { it.userId == currentUserId },
                                         onOpenDocumentUploadVault = { preselectedTypeKey ->
                                             currentDestination = ScreenDestination.Documents(
                                                 initialPreselectedTypeKey = preselectedTypeKey,
@@ -1607,6 +1652,7 @@ private fun AuthenticatedPortalScreen(
 
                                 is ScreenDestination.OrderConfirmation -> {
                                     OrderConfirmationScreen(
+                                        paymentRecord = payments.firstOrNull { it.orderId == destination.order.id },
                                         order = destination.order,
                                         isHindi = isHindi,
                                         onTrackOrder = { confirmedOrder ->
@@ -1621,7 +1667,7 @@ private fun AuthenticatedPortalScreen(
                                         contactConfig = contactConfig,
                                         onOpenDigitalReceiptFlow = { confirmedOrder, step ->
                                             val matchedSvc = availableServices.firstOrNull { it.id == confirmedOrder.serviceId }
-                                                ?: DefaultCatalogueSeed.services.first()
+                                                ?: ServiceItem(id = confirmedOrder.serviceId, title = confirmedOrder.serviceTitleSnapshot, price = confirmedOrder.priceSnapshot)
                                             val matchedPay = viewModel.findOrBuildPaymentForOrder(confirmedOrder)
                                             viewModel.setActivePaymentRecord(matchedPay)
                                             currentDestination = ScreenDestination.OnlinePaymentFlow(
@@ -1635,85 +1681,104 @@ private fun AuthenticatedPortalScreen(
                                 }
 
                                 is ScreenDestination.OnlinePaymentFlow -> {
-                                    val resolvedPayment = remember(destination.payment, destination.order, payments, latestActivePayment) {
-                                        destination.payment?.let { initPay ->
-                                            payments.firstOrNull { it.effectiveId == initPay.effectiveId } ?: initPay
-                                        } ?: destination.order?.let { ord ->
-                                            viewModel.findOrBuildPaymentForOrder(ord)
-                                        } ?: latestActivePayment?.takeIf { it.serviceId == destination.service.id }
-                                    }
-                                    OnlinePaymentAndReceiptFlowScreen(
-                                        service = destination.service,
-                                        activeOrder = destination.order,
-                                        activePayment = resolvedPayment,
-                                        customerDocuments = customerDocuments,
-                                        businessSettings = contactConfig,
-                                        paymentSettings = paymentSettings,
-                                        language = if (isHindi) AppLanguage.HINDI else AppLanguage.ENGLISH,
-                                        defaultCustomerName = userProfile?.name?.ifBlank { currentUserDisplayName ?: "" }
-                                            ?: (currentUserDisplayName ?: ""),
-                                        defaultCustomerPhone = userProfile?.phone?.ifBlank { currentUserPhone ?: "" }
-                                            ?: (currentUserPhone ?: ""),
-                                        defaultCustomerEmail = userProfile?.email?.ifBlank { currentUserEmail ?: "" }
-                                            ?: (currentUserEmail ?: ""),
-                                        isAdminUser = isAdmin,
-                                        initialStepNumber = destination.initialStep,
-                                        onInitiateOrderAndPayment = { name, phone, email, summary, docLinks, discount, coupon, method, onCreated ->
-                                            viewModel.initiateOrderAndPayment(
-                                                service = destination.service,
-                                                customerName = name,
-                                                customerPhone = phone,
-                                                customerEmail = email,
-                                                applicantDetailsSummary = summary,
-                                                documentLinks = docLinks,
-                                                discountAmount = discount,
-                                                couponCode = coupon,
-                                                paymentMethod = method,
-                                                onCreated = onCreated
-                                            )
-                                        },
-                                        onSubmitManualPaymentClaim = { payId, ordId, utr, timeTxt, screenshotPath, method, onSubmitted ->
-                                            viewModel.submitManualPaymentVerification(
-                                                paymentId = payId,
-                                                orderId = ordId,
-                                                transactionReference = utr,
-                                                paymentTimestampText = timeTxt,
-                                                screenshotPath = screenshotPath,
-                                                paymentMethod = method,
-                                                onSubmitted = onSubmitted
-                                            )
-                                        },
-                                        onAdminVerifyPayment = { payId, newStatus, note ->
-                                            viewModel.adminVerifyRejectOrRefundPayment(
-                                                paymentId = payId,
-                                                newStatus = newStatus,
-                                                verificationNote = note
-                                            )
-                                        },
-                                        onOpenclassicOrderForm = {
-                                            currentDestination = ScreenDestination.OrderForm(destination.service)
-                                        },
-                                        onOpenDocumentVault = {
-                                            currentDestination = ScreenDestination.Documents(
-                                                returnToServiceOrderForm = destination.service
-                                            )
-                                        },
-                                        onBackToHome = {
-                                            if (destination.order != null) {
-                                                currentDestination = ScreenDestination.OrderDetail(
-                                                    orderId = destination.order.id,
-                                                    initialOrder = destination.order
-                                                )
-                                            } else {
-                                                currentDestination = ScreenDestination.Home
-                                            }
-                                        },
-                                        onStatusMessage = { msg ->
-                                            if (msg.isNotBlank()) {
-                                                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-                                            }
+                                    checkoutState.SaveableStateProvider(destination.sessionKey) {
+                                        var boundOrderId by rememberSaveable {
+                                            mutableStateOf(destination.order?.id ?: destination.restoredOrderId)
                                         }
-                                    )
+                                        var justCreated by remember { mutableStateOf<ServiceOrder?>(null) }
+                                        val boundOrder = availableOrders.firstOrNull { it.id == boundOrderId } ?: justCreated ?: destination.order
+                                        LaunchedEffect(boundOrderId) {
+                                            if (boundOrderId.isNotBlank()) viewModel.offerUtrDraftRetry(boundOrderId)
+                                        }
+                                        val resolvedPayment = payments.firstOrNull { it.orderId == boundOrderId }
+                                        val localPayment = viewModel.latestActivePayment.collectAsStateWithLifecycle().value?.takeIf { it.orderId == boundOrderId } ?: destination.payment
+                                        val payment = listOfNotNull(localPayment, resolvedPayment).maxByOrNull { it.updatedAt ?: com.google.firebase.Timestamp(0, 0) }
+                                        if (boundOrderId.isNotBlank() && (payment == null || boundOrder == null)) {
+                                            Column(Modifier.padding(16.dp)) {
+                                                Text(if (isHindi) "सेव किया गया ऑर्डर लोड हो रहा है…" else "Loading saved order…")
+                                                TextButton(onClick = { currentDestination = ScreenDestination.MyOrders }) {
+                                                    Text(if (isHindi) "मेरे ऑर्डर" else "My orders")
+                                                }
+                                            }
+                                            return@SaveableStateProvider
+                                        }
+                                        OnlinePaymentAndReceiptFlowScreen(
+                                            service = availableServices.firstOrNull { it.id == destination.service.id } ?: destination.service,
+                                            activeOrder = boundOrder,
+                                            activePayment = payment,
+                                            customerDocuments = customerDocuments.filter { it.userId == currentUserId },
+                                            businessSettings = contactConfig,
+                                            paymentSettings = viewModel.paymentSettingsState.collectAsStateWithLifecycle().value,
+                                            language = if (isHindi) AppLanguage.HINDI else AppLanguage.ENGLISH,
+                                            defaultCustomerName = userProfile?.name?.ifBlank { currentUserDisplayName ?: "" }
+                                                ?: (currentUserDisplayName ?: ""),
+                                            defaultCustomerPhone = userProfile?.phone?.ifBlank { currentUserPhone ?: "" }
+                                                ?: (currentUserPhone ?: ""),
+                                            defaultCustomerEmail = userProfile?.email?.ifBlank { currentUserEmail ?: "" }
+                                                ?: (currentUserEmail ?: ""),
+                                            isAdminUser = isAdmin,
+                                            initialStepNumber = destination.initialStep,
+                                            onInitiateOrderAndPayment = { name, phone, email, summary, docLinks, discount, coupon, method, onCreated ->
+                                                viewModel.initiateOrderAndPayment(
+                                                    service = destination.service,
+                                                    customerName = name,
+                                                    customerPhone = phone,
+                                                    customerEmail = email,
+                                                    applicantDetailsSummary = summary,
+                                                    documentLinks = docLinks,
+                                                    discountAmount = discount,
+                                                    couponCode = coupon,
+                                                    paymentMethod = method,
+                                                    onCreated = { order, savedPayment ->
+                                                        justCreated = order
+                                                        boundOrderId = order.id
+                                                        onCreated(order, savedPayment)
+                                                    }
+                                                )
+                                            },
+                                            onSubmitManualPaymentClaim = { payId, ordId, utr, timeTxt, screenshotPath, method, onSubmitted ->
+                                                viewModel.submitManualPaymentVerification(
+                                                    paymentId = payId,
+                                                    orderId = ordId,
+                                                    transactionReference = utr,
+                                                    paymentTimestampText = timeTxt,
+                                                    screenshotPath = screenshotPath,
+                                                    paymentMethod = method,
+                                                    onSubmitted = onSubmitted
+                                                )
+                                            },
+                                            onAdminVerifyPayment = { payId, newStatus, note ->
+                                                viewModel.adminVerifyRejectOrRefundPayment(
+                                                    paymentId = payId,
+                                                    newStatus = newStatus,
+                                                    verificationNote = note
+                                                )
+                                            },
+                                            onOpenclassicOrderForm = {
+                                                currentDestination = ScreenDestination.OrderForm(destination.service)
+                                            },
+                                            onOpenDocumentVault = {
+                                                currentDestination = ScreenDestination.Documents(
+                                                    returnToCheckout = destination
+                                                )
+                                            },
+                                            onBackToHome = {
+                                                if (destination.order != null) {
+                                                    currentDestination = ScreenDestination.OrderDetail(
+                                                        orderId = destination.order.id,
+                                                        initialOrder = destination.order
+                                                    )
+                                                } else {
+                                                    currentDestination = ScreenDestination.Home
+                                                }
+                                            },
+                                            onStatusMessage = { msg ->
+                                                if (msg.isNotBlank()) {
+                                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
 
                                 is ScreenDestination.MyOrders -> {
@@ -1747,6 +1812,9 @@ private fun AuthenticatedPortalScreen(
                                     }
                                     OrderDetailScreen(
                                         order = liveOrder,
+                                        paymentRecord = payments.firstOrNull { it.orderId == liveOrder.id },
+                                        documents = customerDocuments.filter { it.userId == liveOrder.userId },
+                                        currentUserId = currentUserId,
                                         paymentConfig = confirmedPaymentConfig,
                                         isHindi = isHindi,
                                         isAdmin = isAdmin,
@@ -1794,7 +1862,7 @@ private fun AuthenticatedPortalScreen(
                                         },
                                         onOpenDigitalReceiptFlow = { ord, step ->
                                             val matchedSvc = availableServices.firstOrNull { it.id == ord.serviceId }
-                                                ?: DefaultCatalogueSeed.services.first()
+                                                ?: ServiceItem(id = ord.serviceId, title = ord.serviceTitleSnapshot, price = ord.priceSnapshot)
                                             val matchedPay = viewModel.findOrBuildPaymentForOrder(ord)
                                             viewModel.setActivePaymentRecord(matchedPay)
                                             currentDestination = ScreenDestination.OnlinePaymentFlow(
@@ -1835,6 +1903,7 @@ private fun AuthenticatedPortalScreen(
                                                     initialOrder = destination.returnToOrderDetail
                                                     )
                                                 }
+                                                destination.returnToCheckout != null -> currentDestination = destination.returnToCheckout
                                                 destination.returnToServiceOrderForm != null -> {
                                                     currentDestination = ScreenDestination.OrderForm(destination.returnToServiceOrderForm)
                                                 }
@@ -1940,6 +2009,9 @@ private fun AuthenticatedPortalScreen(
 
                                 is ScreenDestination.AdminDashboard -> {
                                     AdminDashboardScreen(
+                                        onFindOrder = viewModel::searchAdminOrders,
+                                        recordLimit = viewModel.adminWindow.collectAsStateWithLifecycle().value,
+                                        onLoadOlderRecords = viewModel::loadOlderRecords,
                                         services = availableServices,
                                         categories = categoriesState,
                                         orders = availableOrders,
@@ -1998,8 +2070,8 @@ private fun AuthenticatedPortalScreen(
                                                 }
                                             )
                                         },
-                                        notificationHistory = adminNotificationHistory,
-                                        registeredDevices = adminRegisteredDevices,
+                                        notificationHistory = viewModel.adminNotificationHistoryState.collectAsStateWithLifecycle().value,
+                                        registeredDevices = viewModel.adminRegisteredDevicesState.collectAsStateWithLifecycle().value,
                                         isSendingNotification = isSendingNotification,
                                         isCurrentDeviceTestDevice = notificationPrefsState.isRegisteredTestDevice,
                                         onRegisterCurrentDeviceAsTestDevice = {
@@ -2020,7 +2092,7 @@ private fun AuthenticatedPortalScreen(
                                                 )
                                             }
                                         },
-                                        onSendPushNotification = { title, message, imageUrl, category, audienceType, targetTopic, targetUserId, targetUserEmail, targetDeviceId, deepLinkRoute, targetServiceId, actionLabel, idempotencyKey ->
+                                        onSendPushNotification = { title, message, imageUrl, category, audienceType, targetTopic, targetUserId, targetUserEmail, targetDeviceId, deepLinkRoute, targetServiceId, actionLabel, idempotencyKey, expiresInDays ->
                                             viewModel.sendPushNotificationAsAdmin(
                                                 title = title,
                                                 message = message,
@@ -2035,6 +2107,7 @@ private fun AuthenticatedPortalScreen(
                                                 targetServiceId = targetServiceId,
                                                 actionLabel = actionLabel,
                                                 idempotencyKey = idempotencyKey,
+                                                expiresInDays = expiresInDays,
                                                 onSentSuccess = { campaign ->
                                                     // Also post a local system notification if this device matches the audience & OS permission is granted
                                                     NotificationChannelHelper.showSystemNotification(
@@ -2050,7 +2123,7 @@ private fun AuthenticatedPortalScreen(
                                             )
                                         },
                                         payments = payments,
-                                        paymentSettings = paymentSettings,
+                                        paymentSettings = viewModel.paymentSettingsState.collectAsStateWithLifecycle().value,
                                         onVerifyOrUpdatePayment = viewModel::adminVerifyRejectOrRefundPayment,
                                         onSavePaymentSettings = viewModel::savePaymentSettingsAsAdmin
                                     )

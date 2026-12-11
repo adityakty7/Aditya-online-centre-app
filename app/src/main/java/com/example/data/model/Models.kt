@@ -1124,6 +1124,7 @@ data class PushNotificationCampaign(
     val acceptedFcmCount: Long = 0L,
     val failedTokenCount: Long = 0L,
     val deliverySummary: String = "",
+    val expiresAt: Timestamp? = null,
     val idempotencyKey: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -1523,6 +1524,10 @@ data class CustomerDocument(
     }
 }
 
+private val attachmentSuffix = Regex("""\[DOC:([A-Za-z0-9_-]+)]$""")
+internal fun attachmentDocumentId(reference: String): String? =
+    attachmentSuffix.find(reference)?.groupValues?.get(1)
+
 object DefaultCustomerDocumentSeed {
     fun getSampleDocumentsForPreview(userId: String, customerName: String = "Rohan Kumar"): List<CustomerDocument> =
         initialDocumentsForUser(userId, customerName)
@@ -1601,6 +1606,9 @@ enum class AppLanguage {
     ENGLISH,
     HINDI
 }
+
+private val upiReferencePattern = Regex("[A-Za-z0-9]{6,50}")
+internal fun isValidUpiReference(value: String): Boolean = upiReferencePattern.matches(value.trim())
 
 const val PAYMENT_SETTINGS_DOC_ID = "payment_config"
 
@@ -1876,6 +1884,11 @@ data class PaymentRecord(
     val parsedMethod: PaymentMethodType
         get() = PaymentMethodType.fromKey(paymentMethod)
 
+    fun documentTitle(isHindi: Boolean = false): String = when (parsedStatus) {
+        PaymentStatusType.PAID -> if (isHindi) "भुगतान रसीद" else "Paid Receipt"
+        else -> if (isHindi) "भुगतान विवरण" else "Payment Summary"
+    }
+
     fun formattedDateTime(): String {
         if (paymentTimestampText.isNotBlank()) return paymentTimestampText
         val ts = verifiedAt ?: updatedAt ?: createdAt
@@ -1890,7 +1903,7 @@ data class PaymentRecord(
     fun formattedMethodDisplay(): String {
         return when (parsedMethod) {
             PaymentMethodType.UPI_QR, PaymentMethodType.UPI_INTENT, PaymentMethodType.MANUAL_UPI ->
-                "UPI (${upiIdUsed.ifBlank { "adityaonlinecenter@okaxis" }})"
+                if (upiIdUsed.isBlank()) "UPI" else "UPI ($upiIdUsed)"
         }
     }
 }

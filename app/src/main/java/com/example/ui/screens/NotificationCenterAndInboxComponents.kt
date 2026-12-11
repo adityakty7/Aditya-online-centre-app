@@ -103,10 +103,10 @@ import java.util.UUID
 
 
 private fun formatCampaignTimestamp(ts: Timestamp?): String {
-    if (ts == null) return "Just now"
+    if (ts == null) return "Date unavailable"
     return runCatching {
         SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(ts.toDate())
-    }.getOrDefault("Recently")
+    }.getOrDefault("Date unavailable")
 }
 
 /**
@@ -552,7 +552,7 @@ fun CustomerNotificationInboxDialog(
                                         }
 
                                         Text(
-                                            text = formatCampaignTimestamp(item.createdAt),
+                                            text = formatCampaignTimestamp(item.createdAt) + (item.expiresAt?.let { " · Expires ${formatCampaignTimestamp(it)}" } ?: ""),
                                             color = MutedSlate,
                                             fontSize = 11.sp
                                         )
@@ -993,7 +993,8 @@ fun AdminNotificationCenterTab(
         deepLinkRoute: String,
         targetServiceId: String,
         actionLabel: String,
-        idempotencyKey: String
+        idempotencyKey: String,
+        expiresInDays: Int
     ) -> Unit
 ) {
     var title by rememberSaveable { mutableStateOf("") }
@@ -1007,8 +1008,20 @@ fun AdminNotificationCenterTab(
     var selectedDeepLinkType by rememberSaveable { mutableStateOf("home") }
     var selectedServiceId by rememberSaveable { mutableStateOf("") }
     var actionLabel by rememberSaveable { mutableStateOf("Open Service") }
+    var expiresInDays by rememberSaveable { mutableStateOf(0) }
+    var showExpiry by remember { mutableStateOf(false) }
     var draftIdempotencyKey by rememberSaveable {
         mutableStateOf("idem_${UUID.randomUUID().toString().replace("-", "").take(12)}")
+    }
+
+    androidx.compose.runtime.LaunchedEffect(notificationHistory, draftIdempotencyKey) {
+        val sent = notificationHistory.firstOrNull { it.idempotencyKey == draftIdempotencyKey } ?: return@LaunchedEffect
+        if (title.trim() == sent.title && message.trim() == sent.message && imageUrl.trim() == sent.imageUrl) {
+            title = ""
+            message = ""
+            imageUrl = ""
+        }
+        draftIdempotencyKey = "idem_${UUID.randomUUID().toString().replace("-", "").take(12)}"
     }
 
     var showSendConfirmDialog by remember { mutableStateOf(false) }
@@ -1240,6 +1253,19 @@ fun AdminNotificationCenterTab(
                         .testTag("admin_notif_message_input")
                 )
 
+                Box {
+                    TextButton(onClick = { showExpiry = true }) {
+                        Text(if (expiresInDays == 0) "Inbox expiry · None" else "Inbox expiry · $expiresInDays days")
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = showExpiry, onDismissRequest = { showExpiry = false }) {
+                        listOf(0, 1, 7, 30).forEach { days ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(if (days == 0) "No expiry" else "$days day(s)") },
+                                onClick = { expiresInDays = days; showExpiry = false }
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = imageUrl,
                     onValueChange = { imageUrl = it.trim() },
@@ -1724,6 +1750,7 @@ fun AdminNotificationCenterTab(
                     Text("Title: $title", color = CrispWhite, fontWeight = FontWeight.SemiBold)
                     Text("Message: $message", color = MutedSlate, fontSize = 12.sp)
                     Text("Target Audience: $audienceSummaryText", color = ElectricCyan, fontSize = 12.sp)
+                    Text(if (expiresInDays == 0) "No expiry" else "Expires after $expiresInDays days", color = CrispWhite)
                     Text("Deep Link: $effectiveDeepLinkRoute", color = StatusPendingAmber, fontSize = 12.sp)
                 }
             },
@@ -1744,13 +1771,10 @@ fun AdminNotificationCenterTab(
                             effectiveDeepLinkRoute,
                             if (selectedDeepLinkType == "service") selectedServiceId else "",
                             actionLabel,
-                            draftIdempotencyKey
+                            draftIdempotencyKey,
+                            expiresInDays
                         )
-                        // Reset form & generate fresh idempotency key for next campaign
-                        title = ""
-                        message = ""
-                        imageUrl = ""
-                        draftIdempotencyKey = "idem_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
                     modifier = Modifier.testTag("admin_notif_confirm_send_button")
@@ -1783,7 +1807,7 @@ fun AdminNotificationCenterTab(
                         color = CrispWhite
                     )
                     Text(
-                        "A new idempotency key and audit log entry will be created.",
+                        if (expiresInDays == 0) "The new announcement will have no expiry." else "The new announcement expires after $expiresInDays days.",
                         color = MutedSlate,
                         fontSize = 12.sp
                     )
@@ -1807,7 +1831,8 @@ fun AdminNotificationCenterTab(
                             resendItem.deepLinkRoute,
                             resendItem.targetServiceId,
                             resendItem.actionLabel,
-                            "idem_resend_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+                            "idem_resend_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                            expiresInDays
                         )
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),

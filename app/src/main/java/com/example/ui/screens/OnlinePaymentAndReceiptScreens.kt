@@ -95,10 +95,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -263,7 +266,7 @@ fun OnlinePaymentAndReceiptFlowScreen(
     var confirmedPayment by remember { mutableStateOf<PaymentRecord?>(null) }
     val effectivePayment = activePayment?.takeIf {
         it.orderId.isNotBlank() && (it.orderId == activeOrder?.id || it.orderId == confirmedPayment?.orderId)
-    }?.takeIf { it.updatedAt != null && (confirmedPayment?.updatedAt?.let { local -> it.updatedAt >= local } ?: true) } ?: confirmedPayment
+    }?.takeIf { confirmedPayment?.updatedAt?.let { local -> it.updatedAt != null && it.updatedAt >= local } ?: true } ?: confirmedPayment
     val displayStep = when {
         effectivePayment == null && currentStep.stepNumber >= 4 -> OnlinePaymentScreenStep.SCREEN_3_PAYMENT_METHOD
         currentStep.stepNumber in 4..5 && effectivePayment?.upiIdUsed.isNullOrBlank() ->
@@ -273,49 +276,12 @@ fun OnlinePaymentAndReceiptFlowScreen(
         else -> currentStep
     }
 
-    // PDF download & share helpers
-    val triggerDownloadPdf: (PaymentRecord) -> Unit = { paymentRecord ->
-        val res = ReceiptPdfGenerator.generateReceiptPdf(
-            context = context,
-            payment = paymentRecord,
-            businessSettings = businessSettings,
-            paymentSettings = paymentSettings,
-            saveToPublicDownloads = true
-        )
-        res.fold(
-            onSuccess = { gen ->
-                onStatusMessage(
-                    if (isHindi) "डिजिटल रसीद PDF डाउनलोड हो गई: ${gen.pdfFile.name}"
-                    else "Digital Receipt PDF saved: ${gen.pdfFile.name}"
-                )
-            },
-            onFailure = { e ->
-                onStatusMessage("Could not generate PDF: ${e.localizedMessage ?: "Error"}")
-            }
-        )
+    val pdfAction = paymentPdfAction(businessSettings, paymentSettings, onStatusMessage)
+    var selectedDocumentIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val uploads = remember(customerDocuments) {
+        customerDocuments.filter(com.example.data.repository.DocumentStorageManager::hasPrivateUpload)
     }
-
-    val triggerSharePdf: (PaymentRecord) -> Unit = { paymentRecord ->
-        val res = ReceiptPdfGenerator.generateReceiptPdf(
-            context = context,
-            payment = paymentRecord,
-            businessSettings = businessSettings,
-            paymentSettings = paymentSettings,
-            saveToPublicDownloads = false
-        )
-        res.fold(
-            onSuccess = { gen ->
-                ReceiptPdfGenerator.shareReceiptPdf(context, paymentRecord, gen)
-                onStatusMessage(
-                    if (isHindi) "रसीद साझा करने के लिए तैयार है (${gen.pdfFile.name})"
-                    else "Sharing Digital Receipt ${gen.pdfFile.name}..."
-                )
-            },
-            onFailure = { e ->
-                onStatusMessage("Could not share receipt: ${e.localizedMessage ?: "Error"}")
-            }
-        )
-    }
+    val selectedUploads = uploads.filter { it.id in selectedDocumentIds }
 
     BackHandler {
         if (currentStep.stepNumber > 1 && currentStep.stepNumber != initialStepNumber) {
@@ -385,7 +351,12 @@ fun OnlinePaymentAndReceiptFlowScreen(
                             customerName = customerName,
                             customerPhone = customerPhone,
                             applicantNotes = applicantNotes,
-                            attachedDocuments = customerDocuments,
+                            attachedDocuments = uploads,
+                            selectedIds = selectedUploads.map { it.id },
+                            savedOrder = activeOrder,
+                            onToggleDocument = { id ->
+                                selectedDocumentIds = ArrayList(if (id in selectedDocumentIds) selectedDocumentIds - id else selectedDocumentIds + id)
+                            },
                             couponCode = couponCode,
                             isHindi = isHindi,
                             onUpdateCustomerInfo = { name, phone, notes ->
@@ -431,7 +402,13 @@ fun OnlinePaymentAndReceiptFlowScreen(
                                     } else OnlinePaymentScreenStep.SCREEN_7_ORDER_CONFIRMATION
                                     return@proceed
                                 }
-                                val docRefs = emptyList<String>()
+                                if (selectedUploads.size != selectedDocumentIds.size) {
+                                    selectedDocumentIds = ArrayList(selectedUploads.map { it.id })
+                                    currentStep = OnlinePaymentScreenStep.SCREEN_2_ORDER_SUMMARY
+                                    onStatusMessage(if (isHindi) "दस्तावेज़ सूची बदल गई है। चयन फिर से जाँचें।" else "Your documents changed. Review your selection.")
+                                    return@proceed
+                                }
+                                val docRefs = selectedUploads.map { it.toOrderAttachmentReference() }
                                 onInitiateOrderAndPayment(
                                     customerName,
                                     customerPhone,
@@ -544,6 +521,7 @@ fun OnlinePaymentAndReceiptFlowScreen(
                                 copyToClipboard(context, "Order ID", ordNo)
                                 onStatusMessage("Order ID copied: $ordNo")
                             },
+                            onEditUtr = { currentStep = OnlinePaymentScreenStep.SCREEN_5_VERIFYING_PAYMENT },
                             onTrackOrder = {
                                 currentStep = OnlinePaymentScreenStep.SCREEN_9_ORDER_TRACKING
                             },
@@ -561,8 +539,8 @@ fun OnlinePaymentAndReceiptFlowScreen(
                             paymentSettings = paymentSettings,
                             isHindi = isHindi,
                             onBack = { currentStep = OnlinePaymentScreenStep.SCREEN_7_ORDER_CONFIRMATION },
-                            onDownloadPdf = { triggerDownloadPdf(payment) },
-                            onShareReceipt = { triggerSharePdf(payment) },
+                            onDownloadPdf = { pdfAction(payment, false) },
+                            onShareReceipt = { pdfAction(payment, true) },
                             onOpenReceiptOptions = {
                                 currentStep = OnlinePaymentScreenStep.SCREEN_10_RECEIPT_OPTIONS
                             }
@@ -595,8 +573,8 @@ fun OnlinePaymentAndReceiptFlowScreen(
                             onViewReceipt = {
                                 currentStep = OnlinePaymentScreenStep.SCREEN_8_DIGITAL_RECEIPT
                             },
-                            onDownloadPdf = { triggerDownloadPdf(payment) },
-                            onShareReceipt = { triggerSharePdf(payment) },
+                            onDownloadPdf = { pdfAction(payment, false) },
+                            onShareReceipt = { pdfAction(payment, true) },
                             onOrderDetails = {
                                 currentStep = OnlinePaymentScreenStep.SCREEN_9_ORDER_TRACKING
                             },
@@ -1065,6 +1043,9 @@ fun PaymentScreen2OrderSummary(
     customerPhone: String,
     applicantNotes: String,
     attachedDocuments: List<CustomerDocument>,
+    selectedIds: List<String> = emptyList(),
+    savedOrder: ServiceOrder? = null,
+    onToggleDocument: (String) -> Unit = {},
     couponCode: String,
     isHindi: Boolean,
     onUpdateCustomerInfo: (name: String, phone: String, notes: String) -> Unit,
@@ -1208,10 +1189,28 @@ fun PaymentScreen2OrderSummary(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "${attachedDocuments.size} verified document(s) linked from My Documents",
+                        text = if (savedOrder != null) {
+                            if (isHindi) "ऑर्डर से जुड़े दस्तावेज़: ${savedOrder.documentLinks.size}" else "Linked to order: ${savedOrder.documentLinks.size}"
+                        } else if (isHindi) "इस ऑर्डर के लिए चुने गए: ${selectedIds.size}/10" else "Selected for this order: ${selectedIds.size}/10",
                         color = MutedSlate,
                         fontSize = 12.sp
                     )
+
+                    if (savedOrder == null) attachedDocuments.forEach { doc ->
+                        val selected = doc.id in selectedIds
+                        Row(
+                            Modifier.fillMaxWidth().toggleable(
+                                value = selected,
+                                enabled = selected || selectedIds.size < 10,
+                                role = androidx.compose.ui.semantics.Role.Checkbox,
+                                onValueChange = { onToggleDocument(doc.id) }
+                            ).minimumInteractiveComponentSize(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = selected, onCheckedChange = null)
+                            Text("${doc.documentName} · ${doc.fileName}", Modifier.padding(start = 8.dp), color = CrispWhite)
+                        }
+                    }
 
                     if (showEditDetails) {
                         Spacer(modifier = Modifier.height(4.dp))
@@ -1539,8 +1538,8 @@ fun PaymentScreen3PaymentMethod(
         item {
             PaymentMethodSelectableCard(
                 title = if (isHindi) "मैनुअल UPI ट्रांसफर + UTR सत्यापन" else "UPI ID Transfer + UTR Verification",
-                subtitle = if (isHindi) "UPI से भुगतान करें और 12-अंकीय UTR दर्ज करें"
-                else "Pay by UPI and submit your 12-digit UTR reference",
+                subtitle = if (isHindi) "UPI से भुगतान करें और UTR दर्ज करें"
+                else "Pay by UPI and submit your UPI transaction reference",
                 icon = Icons.Default.Verified,
                 selected = selectedMethod == PaymentMethodType.MANUAL_UPI,
                 testTag = "payment_method_option_manual_upi",
@@ -1872,7 +1871,7 @@ fun PaymentScreen5VerifyingPayment(
                             utrInput = it
                             validationError = null
                         },
-                        label = { Text(if (isHindi) "12-अंकीय UTR / UPI Ref ID *" else "12-Digit UTR / UPI Ref ID *") },
+                        label = { Text(if (isHindi) "UTR / UPI Ref ID *" else "UTR / UPI Ref ID *") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1904,8 +1903,8 @@ fun PaymentScreen5VerifyingPayment(
                         text = if (isHindi) "सत्यापन के लिए UTR सबमिट करें" else "Submit Payment for Verification",
                         testTag = "payment_screen5_submit_verification_button",
                         onClick = {
-                            if (utrInput.trim().length < 6) {
-                                validationError = "Please enter a valid UTR / UPI Transaction ID (at least 6 characters)."
+                            if (!com.example.data.model.isValidUpiReference(utrInput)) {
+                                validationError = if (isHindi) "6–50 अंग्रेज़ी अक्षर या अंक दर्ज करें।" else "Enter the 6–50 letters or digits from your UPI transaction."
                             } else {
                                 onSubmitManualVerification(utrInput.trim(), paymentTimeInput.trim(), "")
                             }
@@ -2179,6 +2178,7 @@ fun PaymentScreen7OrderConfirmation(
     payment: PaymentRecord,
     isHindi: Boolean,
     onCopyOrderId: (String) -> Unit,
+    onEditUtr: () -> Unit = {},
     onTrackOrder: () -> Unit,
     onViewReceipt: () -> Unit
 ) {
@@ -2315,6 +2315,20 @@ fun PaymentScreen7OrderConfirmation(
 
                     HorizontalDivider(color = CharcoalCardBorder)
 
+                    if (payment.transactionReference.isNotBlank()) {
+                        PaymentKeyValueRow("UTR", payment.transactionReference)
+                        PaymentKeyValueRow(if (isHindi) "भुगतान समय" else "Payment time", payment.formattedDateTime())
+                    }
+                    if (payment.upiIdUsed.isNotBlank() && payment.parsedStatus in listOf(
+                            PaymentStatusType.INITIATED, PaymentStatusType.PENDING_VERIFICATION, PaymentStatusType.FAILED
+                        ) && payment.orderStatusSnapshot in listOf("pending", "order_received", "accepted", "action_required", "document_required", "on_hold")) {
+                        TextButton(onClick = onEditUtr) {
+                            Text(if (isHindi) "UTR दर्ज करें या सुधारें" else "Enter or correct UTR")
+                        }
+                    }
+                    if (payment.verificationNote.isNotBlank()) {
+                        PaymentKeyValueRow(if (isHindi) "एडमिन का संदेश" else "Verification note", payment.verificationNote)
+                    }
                     // Order Status Pill (Blue 'Received')
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -2328,7 +2342,7 @@ fun PaymentScreen7OrderConfirmation(
                             modifier = Modifier.testTag("payment_screen7_order_status_badge")
                         ) {
                             Text(
-                                text = "Received",
+                                text = com.example.data.model.OrderStatusType.fromKey(payment.orderStatusSnapshot).labelEn,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
@@ -2362,7 +2376,7 @@ fun PaymentScreen7OrderConfirmation(
                         .testTag("payment_screen7_view_receipt_button")
                 ) {
                     Text(
-                        text = if (isHindi) "रसीद देखें" else "View Receipt",
+                        text = payment.documentTitle(isHindi),
                         color = CrispWhite,
                         fontWeight = FontWeight.Bold
                     )
@@ -2404,7 +2418,7 @@ fun PaymentScreen8DigitalReceipt(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 PaymentScreenTopBar(
-                    title = if (isHindi) "भुगतान रसीद" else "Payment Receipt",
+                    title = payment.documentTitle(isHindi),
                     onBack = onBack,
                     backTestTag = "payment_screen8_back_button",
                     modifier = Modifier.weight(1f)
@@ -2496,7 +2510,7 @@ fun PaymentScreen8DigitalReceipt(
                     }
 
                     Text(
-                        text = "Payment Receipt",
+                        text = payment.documentTitle(isHindi),
                         color = Color(0xFF0F172A),
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 16.sp,
@@ -2659,7 +2673,7 @@ fun PaymentScreen8DigitalReceipt(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Share Receipt",
+                                text = if (isHindi) "PDF साझा करें" else "Share PDF",
                                 color = Color(0xFF2563EB),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
@@ -2846,7 +2860,7 @@ fun PaymentScreen9OrderTracking(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isHindi) "रसीद देखें" else "View Receipt",
+                        text = payment.documentTitle(isHindi),
                         color = ElectricCyan,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
@@ -2969,14 +2983,14 @@ fun PaymentScreen10ReceiptOptions(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     ReceiptOptionActionRow(
                         icon = Icons.Default.Visibility,
-                        title = if (isHindi) "रसीद देखें" else "View Receipt",
+                        title = payment.documentTitle(isHindi),
                         testTag = "payment_screen10_view_receipt_row",
                         onClick = onViewReceipt
                     )
                     HorizontalDivider(color = CharcoalCardBorder)
                     ReceiptOptionActionRow(
                         icon = Icons.Default.Share,
-                        title = if (isHindi) "रसीद साझा करें (Share Receipt)" else "Share Receipt",
+                        title = if (isHindi) "PDF साझा करें" else "Share PDF",
                         testTag = "payment_screen10_share_receipt_row",
                         onClick = onShareReceipt
                     )

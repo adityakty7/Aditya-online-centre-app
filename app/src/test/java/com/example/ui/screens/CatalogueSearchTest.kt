@@ -15,4 +15,11 @@ class CatalogueSearchTest {
             assertFalse(matchesIncomeCertificateAlias(alias, "Caste Certificate", "जाति प्रमाण पत्र"))
         }
     }
+    @Test
+    fun romanHindiAliasesSelectRelatedServices() {
+        assertTrue(matchesCatalogueAlias("jaati", "Bihar Caste Certificate", ""))
+        assertTrue(matchesCatalogueAlias("niwas", "", "निवास प्रमाण पत्र"))
+        assertTrue(matchesCatalogueAlias("pan correction", "PAN Update", ""))
+        assertFalse(matchesCatalogueAlias("pan correction", "New PAN Card", ""))
+    }
 }

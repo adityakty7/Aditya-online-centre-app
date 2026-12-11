@@ -258,6 +258,8 @@ class NotificationPreferencesRepository(private val context: Context) {
                 put("deepLinkRoute", item.deepLinkRoute)
                 put("targetServiceId", item.targetServiceId)
                 put("actionLabel", item.actionLabel)
+                put("expiresAtSeconds", item.expiresAt?.seconds)
+                put("targetUserId", item.targetUserId)
                 put("createdAtSeconds", item.createdAt?.seconds ?: (System.currentTimeMillis() / 1000))
             }
             array.put(obj)
@@ -286,6 +288,8 @@ class NotificationPreferencesRepository(private val context: Context) {
                             targetServiceId = obj.optString("targetServiceId", ""),
                             actionLabel = obj.optString("actionLabel", "Open"),
                             sendStatus = "SENT",
+                            targetUserId = obj.optString("targetUserId", ""),
+                            expiresAt = obj.optLong("expiresAtSeconds").takeIf { it > 0 }?.let { Timestamp(it, 0) },
                             createdAt = Timestamp(seconds, 0),
                             updatedAt = Timestamp(seconds, 0)
                         )

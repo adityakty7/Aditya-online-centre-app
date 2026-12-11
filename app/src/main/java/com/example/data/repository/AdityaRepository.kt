@@ -104,11 +104,13 @@ class AdityaRepository(
     }
 
     // 1. REALTIME SERVICE CATALOGUE (Shared across Website & Android)
-    fun observeServices(): Flow<List<ServiceItem>> {
+    fun observeServices(): Flow<List<ServiceItem>> = observeCatalogue().map { it.first }
+
+    internal fun observeCatalogue(): Flow<Pair<List<ServiceItem>, Boolean>> {
         val path = "services"
         return db.collection(path)
             .whereEqualTo("tenantId", TENANT_ID_ADITYA)
-            .snapshots()
+            .snapshots(com.google.firebase.firestore.MetadataChanges.INCLUDE)
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
                     doc.toServiceItem()
@@ -117,7 +119,7 @@ class AdityaRepository(
                         .thenByDescending { it.active }
                         .thenBy { it.sortOrder }
                         .thenBy { it.title }
-                )
+                ) to snapshot.metadata.isFromCache
             }
             .catch { error ->
                 if (error is Exception) {
@@ -496,7 +498,26 @@ class AdityaRepository(
 
                 // Never mark as verified based on a client-supplied UPI UTR
                 val initialPaymentStatus = if (cleanUpi.isNotEmpty()) "pending_verification" else "unpaid"
-                val boundedDocs = documentLinks.map { it.trim() }.filter { it.isNotEmpty() }.take(10)
+                val refs = documentLinks.map(String::trim).filter(String::isNotEmpty).distinct()
+                require(refs.size <= 10)
+                val privateDocs = refs.mapNotNull { link ->
+                    val id = com.example.data.model.attachmentDocumentId(link) ?: return@mapNotNull null
+                    val ref = db.collection("documents").document(id)
+                    val doc = checkNotNull(transaction.get(ref).toObject(CustomerDocument::class.java))
+                    check(doc.userId == uid && DocumentStorageManager.hasPrivateUpload(doc))
+                    ref to doc
+                }
+                val byId = privateDocs.associate { it.first.id to it.second }
+                val boundedDocs = refs.map { link ->
+                    byId[com.example.data.model.attachmentDocumentId(link)]?.toOrderAttachmentReference() ?: link
+                }
+                privateDocs.forEach { (ref, doc) ->
+                    transaction.update(ref, mapOf(
+                        "attachedOrderIds" to (doc.attachedOrderIds + orderDocId).distinct().takeLast(25),
+                        "attachedOrderNumbers" to (doc.attachedOrderNumbers + orderNumber).distinct().takeLast(25),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ))
+                }
 
                 val payload = mapOf(
                     "orderNumber" to orderNumber,
@@ -576,9 +597,11 @@ class AdityaRepository(
             }
     }
 
-    fun observeAllOrdersForAdmin(): Flow<List<ServiceOrder>> {
+    fun observeAllOrdersForAdmin(limit: Long = 50): Flow<List<ServiceOrder>> {
         val path = "orders"
         return db.collection(path)
+            .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .limit(limit)
             .snapshots(com.google.firebase.firestore.MetadataChanges.INCLUDE)
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
@@ -619,6 +642,28 @@ class AdityaRepository(
         }
     }
 
+    internal suspend fun findOrdersByReference(reference: String): List<ServiceOrder> {
+        val value = reference.trim().removePrefix("#")
+        require(value.isNotBlank() && value.length <= 128 && '/' !in value)
+        val source = com.google.firebase.firestore.Source.SERVER
+        val orders = db.collection("orders")
+        val result = linkedMapOf<String, ServiceOrder>()
+        suspend fun addOrder(id: String) {
+            if (id.isBlank() || id in result) return
+            orders.document(id).get(source).await().toObject(ServiceOrder::class.java)?.let { result[id] = it }
+        }
+        if (value.startsWith("ord_")) addOrder(value)
+        for (field in listOf("orderNumber", "upiReference")) {
+            orders.whereEqualTo(field, value).get(source).await().documents.forEach { doc ->
+                doc.toObject(ServiceOrder::class.java)?.let { result[doc.id] = it }
+            }
+        }
+        db.collection("payments").whereEqualTo("transactionReference", value).get(source).await().documents.forEach {
+            it.getString("orderId")?.let { id -> addOrder(id) }
+        }
+        return result.values.toList()
+    }
+
     suspend fun getOrderById(orderId: String): Result<ServiceOrder> {
         val docRef = db.collection("orders").document(orderId)
         return try {
@@ -639,7 +684,7 @@ class AdityaRepository(
     suspend fun submitCustomerUpiReference(orderId: String, upiReference: String): Result<Unit> {
         requireUserId()
         val cleanUpi = upiReference.trim()
-        if (cleanUpi.length < 6 || cleanUpi.length > 50) {
+        if (!com.example.data.model.isValidUpiReference(cleanUpi)) {
             return Result.failure(IllegalArgumentException("UPI reference / UTR must be between 6 and 50 characters."))
         }
         val docRef = db.collection("orders").document(orderId)
@@ -1121,9 +1166,10 @@ class AdityaRepository(
     fun observeAllNotificationsForAdmin(): Flow<List<PushNotificationCampaign>> {
         val path = "notifications"
         return db.collection(path)
-            .snapshots()
+            .snapshots(com.google.firebase.firestore.MetadataChanges.INCLUDE)
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
+                    if (doc.metadata.hasPendingWrites()) return@mapNotNull null
                     doc.toObject(
                         PushNotificationCampaign::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -1162,7 +1208,8 @@ class AdityaRepository(
         deepLinkRoute: String,
         targetServiceId: String,
         actionLabel: String,
-        idempotencyKey: String
+        idempotencyKey: String,
+        expiresInDays: Int = 0
     ): Result<PushNotificationCampaign> {
         val adminUid = requireUserId()
         val adminEmail = auth.currentUser?.email.orEmpty()
@@ -1181,6 +1228,8 @@ class AdityaRepository(
         }.take(200)
         val cleanServiceId = targetServiceId.trim().take(128)
         val cleanAction = actionLabel.trim().ifBlank { "Open" }.take(60)
+        require(expiresInDays in setOf(0, 1, 7, 30))
+        val expiresAt = expiresInDays.takeIf { it > 0 }?.let { Timestamp(Timestamp.now().seconds + it * 86400L, 0) }
         val cleanIdempotency = idempotencyKey.trim()
             .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
             .take(100)
@@ -1298,7 +1347,7 @@ class AdityaRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 
-            docRef.set(payload).await()
+            docRef.set(if (expiresAt == null) payload else payload + ("expiresAt" to expiresAt)).await()
 
             Result.success(
                 PushNotificationCampaign(
@@ -1323,6 +1372,7 @@ class AdityaRepository(
                     acceptedFcmCount = acceptedCount,
                     failedTokenCount = failedCount,
                     deliverySummary = summary,
+                    expiresAt = expiresAt,
                     idempotencyKey = cleanIdempotency,
                     createdAt = Timestamp.now(),
                     updatedAt = Timestamp.now()
@@ -1441,9 +1491,10 @@ class AdityaRepository(
         val path = "documents"
         return db.collection(path)
             .whereEqualTo("userId", userId)
-            .snapshots()
+            .snapshots(com.google.firebase.firestore.MetadataChanges.INCLUDE)
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
+                    if (doc.metadata.hasPendingWrites()) return@mapNotNull null
                     doc.toObject(
                         CustomerDocument::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -1464,9 +1515,10 @@ class AdityaRepository(
     fun observeAllDocumentsForAdmin(): Flow<List<CustomerDocument>> {
         val path = "documents"
         return db.collection(path)
-            .snapshots()
+            .snapshots(com.google.firebase.firestore.MetadataChanges.INCLUDE)
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
+                    if (doc.metadata.hasPendingWrites()) return@mapNotNull null
                     doc.toObject(
                         CustomerDocument::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -1890,9 +1942,11 @@ class AdityaRepository(
             }
     }
 
-    fun observeAllPaymentsForAdmin(): Flow<List<PaymentRecord>> {
+    fun observeAllPaymentsForAdmin(limit: Long = 50): Flow<List<PaymentRecord>> {
         val collectionRef = db.collection("payments")
         return collectionRef
+            .orderBy("updatedAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .limit(limit)
             .snapshots(com.google.firebase.firestore.MetadataChanges.INCLUDE)
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
@@ -1958,7 +2012,6 @@ class AdityaRepository(
         val finalPayable = (subtotal - safeDiscount).coerceAtLeast(0)
         val cleanMethod = PaymentMethodType.fromKey(paymentMethod).key
         val cleanUpiId = upiIdUsed.trim().ifBlank { "adityaonlinecenter@okaxis" }.take(120)
-        val nowFormatted = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date())
         val idemKey = "idem_${cleanOrderId}_${uid.take(20)}".replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(100)
 
         val docRef = db.collection("payments").document(cleanPaymentId)
@@ -1986,7 +2039,7 @@ class AdityaRepository(
             "paymentMethod" to cleanMethod,
             "upiIdUsed" to cleanUpiId,
             "transactionReference" to "",
-            "paymentTimestampText" to nowFormatted,
+            "paymentTimestampText" to "",
             "screenshotPath" to "",
             "paymentStatus" to PaymentStatusType.INITIATED.key,
             "orderStatusSnapshot" to orderStatusSnapshot.trim().ifBlank { "order_received" }.take(64),
@@ -2036,7 +2089,7 @@ class AdityaRepository(
                     paymentMethod = cleanMethod,
                     upiIdUsed = cleanUpiId,
                     transactionReference = "",
-                    paymentTimestampText = nowFormatted,
+                    paymentTimestampText = "",
                     screenshotPath = "",
                     paymentStatus = PaymentStatusType.INITIATED.key,
                     orderStatusSnapshot = orderStatusSnapshot.trim().ifBlank { "order_received" }.take(64),
@@ -2076,8 +2129,8 @@ class AdityaRepository(
         requireUserId()
         val cleanPaymentId = paymentId.trim()
         val cleanOrderId = orderId.trim()
-        val cleanUtr = transactionReference.trim().take(50)
-        if (cleanUtr.length < 6) {
+        val cleanUtr = transactionReference.trim()
+        if (!com.example.data.model.isValidUpiReference(cleanUtr)) {
             return Result.failure(IllegalArgumentException("Please enter a valid UPI Transaction / UTR Reference (at least 6 characters)."))
         }
         val cleanTimestamp = paymentTimestampText.trim().ifBlank {
