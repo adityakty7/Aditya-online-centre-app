@@ -1166,9 +1166,10 @@ class AdityaRepository(
     fun observeAllNotificationsForAdmin(): Flow<List<PushNotificationCampaign>> {
         val path = "notifications"
         return db.collection(path)
-            .snapshots()
+            .snapshots(com.google.firebase.firestore.MetadataChanges.INCLUDE)
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
+                    if (doc.metadata.hasPendingWrites()) return@mapNotNull null
                     doc.toObject(
                         PushNotificationCampaign::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE

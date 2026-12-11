@@ -1014,6 +1014,16 @@ fun AdminNotificationCenterTab(
         mutableStateOf("idem_${UUID.randomUUID().toString().replace("-", "").take(12)}")
     }
 
+    androidx.compose.runtime.LaunchedEffect(notificationHistory, draftIdempotencyKey) {
+        val sent = notificationHistory.firstOrNull { it.idempotencyKey == draftIdempotencyKey } ?: return@LaunchedEffect
+        if (title.trim() == sent.title && message.trim() == sent.message && imageUrl.trim() == sent.imageUrl) {
+            title = ""
+            message = ""
+            imageUrl = ""
+        }
+        draftIdempotencyKey = "idem_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+    }
+
     var showSendConfirmDialog by remember { mutableStateOf(false) }
     var inspectingNotification by remember { mutableStateOf<PushNotificationCampaign?>(null) }
     var confirmingResendItem by remember { mutableStateOf<PushNotificationCampaign?>(null) }
@@ -1764,11 +1774,7 @@ fun AdminNotificationCenterTab(
                             draftIdempotencyKey,
                             expiresInDays
                         )
-                        // Reset form & generate fresh idempotency key for next campaign
-                        title = ""
-                        message = ""
-                        imageUrl = ""
-                        draftIdempotencyKey = "idem_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
                     modifier = Modifier.testTag("admin_notif_confirm_send_button")
@@ -1801,7 +1807,7 @@ fun AdminNotificationCenterTab(
                         color = CrispWhite
                     )
                     Text(
-                        "A new idempotency key and audit log entry will be created.",
+                        if (expiresInDays == 0) "The new announcement will have no expiry." else "The new announcement expires after $expiresInDays days.",
                         color = MutedSlate,
                         fontSize = 12.sp
                     )

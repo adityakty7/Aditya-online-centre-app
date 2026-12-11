@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import com.example.R
 
 /**
@@ -106,10 +107,21 @@ class AdityaFirebaseMessagingService : FirebaseMessagingService() {
 
         val expires = data["expiresAtSeconds"]?.toLongOrNull()?.takeIf { it > 0 }
         if (message.isBlank() || (expires != null && expires <= Timestamp.now().seconds)) return
-        val recipient = data["targetUserId"].orEmpty()
-        if (audienceType == "user" && recipient != com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid) return
 
         serviceScope.launch {
+            val recipient = if (audienceType == "user") {
+                val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@launch
+                // Older FCM payloads identify the campaign but omit its recipient.
+                val targetUid = data["targetUserId"].orEmpty().ifBlank {
+                    val db = FirebaseFirestore.getInstance(getString(R.string.firestore_database_id))
+                    runCatching {
+                        db.collection("notifications").document(notificationId)
+                            .get(com.google.firebase.firestore.Source.SERVER).await().getString("targetUserId")
+                    }.getOrNull().orEmpty()
+                }
+                if (targetUid != uid || FirebaseAuth.getInstance().currentUser?.uid != uid) return@launch
+                uid
+            } else ""
             val prefsRepo = NotificationPreferencesRepository(applicationContext)
             val prefs = prefsRepo.preferencesFlow.first()
 

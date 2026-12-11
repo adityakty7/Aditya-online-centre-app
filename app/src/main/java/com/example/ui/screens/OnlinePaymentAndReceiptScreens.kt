@@ -402,6 +402,12 @@ fun OnlinePaymentAndReceiptFlowScreen(
                                     } else OnlinePaymentScreenStep.SCREEN_7_ORDER_CONFIRMATION
                                     return@proceed
                                 }
+                                if (selectedUploads.size != selectedDocumentIds.size) {
+                                    selectedDocumentIds = ArrayList(selectedUploads.map { it.id })
+                                    currentStep = OnlinePaymentScreenStep.SCREEN_2_ORDER_SUMMARY
+                                    onStatusMessage(if (isHindi) "दस्तावेज़ सूची बदल गई है। चयन फिर से जाँचें।" else "Your documents changed. Review your selection.")
+                                    return@proceed
+                                }
                                 val docRefs = selectedUploads.map { it.toOrderAttachmentReference() }
                                 onInitiateOrderAndPayment(
                                     customerName,
