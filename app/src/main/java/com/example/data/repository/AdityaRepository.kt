@@ -57,7 +57,8 @@ import kotlinx.coroutines.tasks.await
 
 class AdityaRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val verifyPrivateUpload: suspend (CustomerDocument) -> Unit = DocumentStorageManager::checkPrivateUpload
 ) {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
@@ -1854,7 +1855,7 @@ class AdityaRepository(
             if (requestId.isNotBlank()) {
                 val response = checkNotNull(references.single().get(Source.SERVER).await().toObject(CustomerDocument::class.java))
                 check(response.userId == uid)
-                DocumentStorageManager.checkPrivateUpload(response)
+                verifyPrivateUpload(response)
             }
             db.runTransaction { transaction ->
                 val order = transaction.get(orderRef).toObject(ServiceOrder::class.java)!!

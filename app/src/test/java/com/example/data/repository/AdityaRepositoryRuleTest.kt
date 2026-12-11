@@ -9,7 +9,6 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -749,8 +748,11 @@ class AdityaRepositoryRuleTest : FirestoreEmulatorTestBase() {
 
     @Test
     fun applicationRequestReceivesOnlyAnUploadedFileAndPublishesOneInboxEntry() = runBlocking {
-        org.junit.Assume.assumeTrue(System.getenv("FIREBASE_STORAGE_EMULATOR_HOST") == "127.0.0.1:9199")
-        val repository = AdityaRepository(firestore, auth)
+        // Firestore runs on the emulator. Storage authorization is exercised in storage.test.js.
+        val uploadedPaths = mutableSetOf<String>()
+        val repository = AdityaRepository(firestore, auth) { document ->
+            check(DocumentStorageManager.hasPrivateUpload(document) && document.storagePath in uploadedPaths)
+        }
         val service = DefaultCatalogueSeed.services.first()
         signInTestUser(ADMIN_EMAIL)
         withTimeout(DEFAULT_TIMEOUT_MS) { repository.saveServiceAsAdmin(service).getOrThrow() }
@@ -780,18 +782,16 @@ class AdityaRepositoryRuleTest : FirestoreEmulatorTestBase() {
             val id = "doc_${UUID.randomUUID()}"
             val filename = "dummy.pdf"
             val storagePath = "private_customer_documents/$customer/$id/$filename"
-            val bytes = "%PDF-emulator".toByteArray()
             val document = repository.saveOrReplaceCustomerDocument(
                 documentId = id, customerName = "Test Customer", documentTypeKey = "other",
                 documentName = "Test PDF", categoryKey = "other", categoryLabel = "Other",
-                fileName = filename, mimeType = "application/pdf", fileSizeBytes = bytes.size.toLong(), storagePath = storagePath
+                fileName = filename, mimeType = "application/pdf", fileSizeBytes = 128L, storagePath = storagePath
             ).getOrThrow()
             val links = listOf(document.toOrderAttachmentReference())
             assertTrue(repository.attachDocumentsToOrder(order.id, order.orderNumber, listOf(id), links, requestId).isFailure)
             assertEquals(requestId, repository.getOrderById(order.id).getOrThrow().pendingDocumentRequest()?.id)
 
-            com.google.firebase.storage.FirebaseStorage.getInstance().reference.child(storagePath)
-                .putBytes(bytes, com.google.firebase.storage.StorageMetadata.Builder().setContentType("application/pdf").build()).await()
+            uploadedPaths.add(storagePath)
             repository.attachDocumentsToOrder(order.id, order.orderNumber, listOf(id), links, requestId).getOrThrow()
             repository.attachDocumentsToOrder(order.id, order.orderNumber, listOf(id), links, requestId).getOrThrow()
             val sent = repository.getOrderById(order.id).getOrThrow()
